@@ -19,7 +19,6 @@ export default async function InboxPage() {
 
   return (
     <div className="max-w-3xl mx-auto px-6 sm:px-8 py-10">
-      <h1 className="text-2xl font-semibold text-aubergine mb-1">Inbox</h1>
       <p className="text-sm text-charcoal-soft mb-8">
         Messages from customers and the public Contact page, most
         recently active first.

@@ -20,7 +20,18 @@ type PageProps = {
 // points from it as a reasonable stand-in for the curated feature list in
 // the design — replace with real per-product highlights once that field
 // exists.
+// One point per line (bullets like "•" or "-" are stripped), as typed in the
+// admin's product form.
+function bulletLines(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*[•*\-–]\s*/, "").trim())
+    .filter(Boolean);
+}
+
 function highlightsFrom(description: string): string[] {
+  const lines = bulletLines(description);
+  if (lines.length > 1) return lines.slice(0, 3);
   return description
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
@@ -83,6 +94,7 @@ export default async function ProductPage({ params }: PageProps) {
   );
 
   const highlights = highlightsFrom(product.description);
+  const extraInfo = product.additionalInfo ? bulletLines(product.additionalInfo) : [];
 
   const reviewItems = product.reviews.map((r) => ({
     id: r.id,
@@ -255,29 +267,40 @@ export default async function ProductPage({ params }: PageProps) {
           <h2 className="font-display text-2xl text-aubergine mb-6">
             Additional Information
           </h2>
-          <ul className="bg-white rounded-xl border border-aubergine/10 shadow-sm p-8 space-y-5 text-base text-charcoal/80">
-            <li className="flex items-start gap-3">
-              <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
-              Bottle Size: {product.volumeMl}ml ({(product.volumeMl / 29.57).toFixed(1)} oz)
-            </li>
-            {/*
-              The three items below aren't backed by real per-product data
-              yet (no weight/material/look fields on Product) — generic
-              copy as a placeholder until those exist.
-            */}
-            <li className="flex items-start gap-3">
-              <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
-              Estimated Weight (with packaging): ~1kg
-            </li>
-            <li className="flex items-start gap-3">
-              <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
-              Material: Thick glass bottle
-            </li>
-            <li className="flex items-start gap-3">
-              <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
-              Look: Feminine, classy, eye-catching
-            </li>
-          </ul>
+          {extraInfo.length > 0 ? (
+            <ul className="bg-white rounded-xl border border-aubergine/10 shadow-sm p-8 space-y-5 text-base text-charcoal/80">
+              {extraInfo.map((line, i) => (
+                <li key={i} className="flex items-start gap-3">
+                  <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
+                  {line}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul className="bg-white rounded-xl border border-aubergine/10 shadow-sm p-8 space-y-5 text-base text-charcoal/80">
+              <li className="flex items-start gap-3">
+                <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
+                Bottle Size: {product.volumeMl}ml ({(product.volumeMl / 29.57).toFixed(1)} oz)
+              </li>
+              {/*
+                The three items below aren't backed by real per-product data
+                yet (no weight/material/look fields on Product) — generic
+                copy as a placeholder until those exist.
+              */}
+              <li className="flex items-start gap-3">
+                <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
+                Estimated Weight (with packaging): ~1kg
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
+                Material: Thick glass bottle
+              </li>
+              <li className="flex items-start gap-3">
+                <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
+                Look: Feminine, classy, eye-catching
+              </li>
+            </ul>
+          )}
         </div>
       </div>
 

@@ -35,7 +35,7 @@ export default async function ConversationPage({
   const displayEmail = conversation.customer?.email ?? conversation.guestEmail;
 
   return (
-    <div className="max-w-3xl mx-auto px-6 sm:px-8 py-10 flex flex-col h-screen">
+    <div className="max-w-3xl mx-auto px-6 sm:px-8 py-10 flex flex-col h-full">
       <div className="shrink-0 mb-6">
         <Link
           href="/inbox"

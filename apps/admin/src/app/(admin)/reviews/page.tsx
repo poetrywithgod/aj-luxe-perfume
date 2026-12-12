@@ -43,7 +43,6 @@ export default async function ReviewsPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-6 sm:px-8 py-10">
-      <h1 className="text-2xl font-semibold text-aubergine mb-1">Reviews</h1>
       <p className="text-sm text-charcoal-soft mb-8">
         New reviews wait here until approved or rejected — only approved
         reviews show on the product page.

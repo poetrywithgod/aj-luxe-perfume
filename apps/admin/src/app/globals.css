@@ -12,6 +12,10 @@
   --color-gold: #e8b84b;
   --color-charcoal: #2a2230;
   --color-charcoal-soft: #5a4f5c;
+  --color-surface: #f7f7f7;
+  --color-blush: #fde4fc;
+  --color-positive: #16c65b;
+  --color-negative: #e5484d;
 }
 
 @theme inline {
@@ -26,6 +30,10 @@
   --color-gold: var(--color-gold);
   --color-charcoal: var(--color-charcoal);
   --color-charcoal-soft: var(--color-charcoal-soft);
+  --color-surface: var(--color-surface);
+  --color-blush: var(--color-blush);
+  --color-positive: var(--color-positive);
+  --color-negative: var(--color-negative);
   --font-sans: var(--font-sans);
 }
 

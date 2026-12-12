@@ -1,0 +1,57 @@
+import type { OrderStatusValue } from "./dashboard-types";
+
+export const ORDERS_PAGE_SIZE = 8;
+
+export type OrderRow = {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  email: string;
+  total: number;
+  createdAt: string;
+  /** Total units across the order's line items. */
+  itemCount: number;
+  status: OrderStatusValue;
+};
+
+export type OrdersPageData = {
+  rows: OrderRow[];
+  total: number;
+  page: number;
+  pageCount: number;
+  query: string;
+};
+
+export type OrderStats = {
+  /** Non-cancelled orders in the last 30 days. */
+  totalOrders: number;
+  /** Change vs the 30 days before that, or null when there's nothing to compare. */
+  totalOrdersChangePct: number | null;
+  /** Orders from the last 30 days that have been shipped or delivered. */
+  totalShipped: number;
+  /** Orders still waiting to ship (pending or being prepared), any age. */
+  pendingOrders: number;
+};
+
+export type PaymentMethodValue = "CARD" | "BANK_TRANSFER" | "PAY_ON_DELIVERY";
+
+export type OrderDetail = {
+  id: string;
+  orderNumber: string;
+  status: OrderStatusValue;
+  paymentMethod: PaymentMethodValue;
+  createdAt: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  address: string;
+  city: string;
+  state: string;
+  customerNote: string | null;
+  subtotal: number;
+  shippingFee: number;
+  discount: number;
+  total: number;
+  items: { id: string; name: string; image: string | null; quantity: number; priceEach: number }[];
+};

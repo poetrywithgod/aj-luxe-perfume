@@ -1,8 +1,16 @@
-import { redirect } from "next/navigation";
+import { DashboardView } from "@/components/dashboard/DashboardView";
+import { getDashboardData } from "@/lib/dashboard";
+import { parseRange } from "@/lib/dashboard-types";
 
-// No dashboard/metrics view exists yet (would need Orders/Products data
-// surfaced here too, which isn't part of this round) — Reviews is the
-// most useful default landing until one is built.
-export default function AdminHomePage() {
-  redirect("/reviews");
+export const metadata = { title: "Dashboard" };
+
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const { range } = await searchParams;
+  const data = await getDashboardData(parseRange(range));
+
+  return <DashboardView data={data} />;
 }
