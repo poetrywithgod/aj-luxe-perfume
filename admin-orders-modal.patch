@@ -1,0 +1,2775 @@
+diff --git a/apps/admin/.env.example b/apps/admin/.env.example
+index 815d1a8..9547dc4 100644
+--- a/apps/admin/.env.example
++++ b/apps/admin/.env.example
+@@ -13,3 +13,10 @@ DIRECT_URL=
+ # cookie, different audience (AdminUser sessions, not Customer ones).
+ # Generate a long random string, e.g.: openssl rand -base64 48
+ ADMIN_SESSION_SECRET=
++
++# Product photo uploads (Add Product / Edit Product). Server-side only — the
++# service role key must never be exposed to the browser or committed.
++# Supabase dashboard -> Project Settings -> API: Project URL and service_role key.
++# The "product-images" bucket (public) is created automatically on first upload.
++SUPABASE_URL=
++SUPABASE_SERVICE_ROLE_KEY=
+diff --git a/apps/admin/package.json b/apps/admin/package.json
+index cff739c..b1100db 100644
+--- a/apps/admin/package.json
++++ b/apps/admin/package.json
+@@ -16,7 +16,8 @@
+     "next": "16.3.4",
+     "react": "19.2.8",
+     "react-dom": "19.2.8",
+-    "server-only": "^0.0.1"
++    "server-only": "^0.0.1",
++    "sharp": "0.35.4"
+   },
+   "devDependencies": {
+     "@tailwindcss/postcss": "^4",
+diff --git a/apps/admin/src/app/(admin)/orders/page.tsx b/apps/admin/src/app/(admin)/orders/page.tsx
+index 1543038..c4dc9a7 100644
+--- a/apps/admin/src/app/(admin)/orders/page.tsx
++++ b/apps/admin/src/app/(admin)/orders/page.tsx
+@@ -1,12 +1,86 @@
+-import { ComingSoon } from "@/components/ComingSoon";
++import { redirect } from "next/navigation";
++import { OrderDetails } from "@/components/orders/OrderDetails";
++import { OrderStatsCards } from "@/components/orders/OrderStats";
++import { OrdersTable } from "@/components/orders/OrdersTable";
++import { Modal } from "@/components/ui/Modal";
++import { ListPagination } from "@/components/ui/ListPagination";
++import { ListSearch } from "@/components/ui/ListSearch";
++import { ORDERS_PAGE_SIZE } from "@/lib/order-types";
++import { getOrderDetail, getOrderStats, getOrdersPage } from "@/lib/orders";
++import { ordersHref } from "@/lib/orders-url";
+ 
+ export const metadata = { title: "Orders" };
+ 
+-export default function Page() {
++type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
++
++function first(value: string | string[] | undefined): string {
++  return (Array.isArray(value) ? value[0] : value) ?? "";
++}
++
++export default async function OrdersPage({ searchParams }: { searchParams: SearchParams }) {
++  const params = await searchParams;
++  const query = first(params.q);
++  const requested = Number.parseInt(first(params.page), 10);
++  const viewId = first(params.view);
++
++  const [data, stats] = await Promise.all([
++    getOrdersPage(query, Number.isFinite(requested) ? requested : 1),
++    getOrderStats(),
++  ]);
++
++  if (Number.isFinite(requested) && requested !== data.page && requested > 1) {
++    redirect(ordersHref({ q: data.query, page: data.page, view: viewId || undefined }));
++  }
++
++  const closeHref = ordersHref({ q: data.query, page: data.page });
++
++  let modal = null;
++  if (viewId) {
++    const order = await getOrderDetail(viewId);
++    if (!order) redirect(closeHref);
++    modal = (
++      <Modal
++        key={order.id}
++        title={`Order #${order.orderNumber}`}
++        subtitle="Order details"
++        closeHref={closeHref}
++      >
++        <OrderDetails order={order} />
++      </Modal>
++    );
++  }
++
+   return (
+-    <ComingSoon
+-      title="Orders"
+-      description="Review incoming orders, move them from pending to delivered, and see each customer’s delivery details."
+-    />
++    <div className="px-4 pb-10 pt-8 sm:px-8">
++      <h2 className="text-[18px] font-medium text-[#1b1b1b]">Manage and Track Customer Orders</h2>
++
++      <div className="mt-8">
++        <ListSearch
++          basePath="/orders"
++          initialQuery={data.query}
++          placeholder="Search Customer, Order ID..."
++          label="Search orders"
++        />
++      </div>
++
++      <div className="mt-14">
++        <OrderStatsCards stats={stats} />
++      </div>
++
++      <div className="mt-14">
++        <OrdersTable rows={data.rows} query={data.query} page={data.page} />
++        <ListPagination
++          basePath="/orders"
++          page={data.page}
++          pageCount={data.pageCount}
++          pageSize={ORDERS_PAGE_SIZE}
++          total={data.total}
++          query={data.query}
++          noun="orders"
++        />
++      </div>
++
++      {modal}
++    </div>
+   );
+ }
+diff --git a/apps/admin/src/app/(admin)/products/[id]/edit/page.tsx b/apps/admin/src/app/(admin)/products/[id]/edit/page.tsx
+deleted file mode 100644
+index 15168df..0000000
+--- a/apps/admin/src/app/(admin)/products/[id]/edit/page.tsx
++++ /dev/null
+@@ -1,20 +0,0 @@
+-import { notFound } from "next/navigation";
+-import { ProductForm } from "@/components/products/ProductForm";
+-import { getBrandAndCollectionNames, getProductForForm } from "@/lib/products";
+-
+-export const metadata = { title: "Edit Product" };
+-
+-export default async function EditProductPage({ params }: { params: Promise<{ id: string }> }) {
+-  const { id } = await params;
+-  const [product, options] = await Promise.all([getProductForForm(id), getBrandAndCollectionNames()]);
+-  if (!product) notFound();
+-  return (
+-    <ProductForm
+-      mode="edit"
+-      productId={id}
+-      initial={product.values}
+-      brands={options.brands}
+-      collections={options.collections}
+-    />
+-  );
+-}
+diff --git a/apps/admin/src/app/(admin)/products/new/page.tsx b/apps/admin/src/app/(admin)/products/new/page.tsx
+deleted file mode 100644
+index b3d57f7..0000000
+--- a/apps/admin/src/app/(admin)/products/new/page.tsx
++++ /dev/null
+@@ -1,10 +0,0 @@
+-import { ProductForm } from "@/components/products/ProductForm";
+-import { EMPTY_PRODUCT_FORM } from "@/lib/product-types";
+-import { getBrandAndCollectionNames } from "@/lib/products";
+-
+-export const metadata = { title: "Add Product" };
+-
+-export default async function NewProductPage() {
+-  const { brands, collections } = await getBrandAndCollectionNames();
+-  return <ProductForm mode="create" initial={EMPTY_PRODUCT_FORM} brands={brands} collections={collections} />;
+-}
+diff --git a/apps/admin/src/app/(admin)/products/page.tsx b/apps/admin/src/app/(admin)/products/page.tsx
+index 8dbac2c..24e6515 100644
+--- a/apps/admin/src/app/(admin)/products/page.tsx
++++ b/apps/admin/src/app/(admin)/products/page.tsx
+@@ -1,11 +1,13 @@
+ import { Plus } from "lucide-react";
+ import Link from "next/link";
+ import { redirect } from "next/navigation";
+-import { ProductSearch } from "@/components/products/ProductSearch";
+-import { ProductsPagination } from "@/components/products/ProductsPagination";
++import { ProductModal } from "@/components/products/ProductModal";
+ import { ProductsTable } from "@/components/products/ProductsTable";
+-import { PRODUCTS_PAGE_SIZE } from "@/lib/product-types";
+-import { getProductsPage } from "@/lib/products";
++import { ListPagination } from "@/components/ui/ListPagination";
++import { ListSearch } from "@/components/ui/ListSearch";
++import { EMPTY_PRODUCT_FORM, PRODUCTS_PAGE_SIZE } from "@/lib/product-types";
++import { productsHref } from "@/lib/products-url";
++import { getBrandAndCollectionNames, getProductForForm, getProductsPage } from "@/lib/products";
+ 
+ export const metadata = { title: "Products" };
+ 
+@@ -19,15 +21,48 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
+   const params = await searchParams;
+   const query = first(params.q);
+   const requested = Number.parseInt(first(params.page), 10);
++  const wantsNew = first(params.modal) === "new";
++  const editId = first(params.edit);
+ 
+   const data = await getProductsPage(query, Number.isFinite(requested) ? requested : 1);
+ 
+   // Out-of-range page (e.g. after deleting the last item on it): jump to the last.
+   if (Number.isFinite(requested) && requested !== data.page && requested > 1) {
+-    const qs = new URLSearchParams();
+-    if (data.query) qs.set("q", data.query);
+-    if (data.page > 1) qs.set("page", String(data.page));
+-    redirect(qs.toString() ? `/products?${qs}` : "/products");
++    redirect(productsHref({ q: data.query, page: data.page, modal: wantsNew ? "new" : undefined, edit: editId || undefined }));
++  }
++
++  const closeHref = productsHref({ q: data.query, page: data.page });
++
++  let modal = null;
++  if (wantsNew) {
++    const options = await getBrandAndCollectionNames();
++    modal = (
++      <ProductModal
++        key="new"
++        mode="create"
++        initial={EMPTY_PRODUCT_FORM}
++        brands={options.brands}
++        collections={options.collections}
++        closeHref={closeHref}
++      />
++    );
++  } else if (editId) {
++    const [product, options] = await Promise.all([
++      getProductForForm(editId),
++      getBrandAndCollectionNames(),
++    ]);
++    if (!product) redirect(closeHref);
++    modal = (
++      <ProductModal
++        key={editId}
++        mode="edit"
++        productId={editId}
++        initial={product.values}
++        brands={options.brands}
++        collections={options.collections}
++        closeHref={closeHref}
++      />
++    );
+   }
+ 
+   return (
+@@ -35,7 +70,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
+       <div className="flex flex-wrap items-center justify-between gap-4">
+         <h2 className="text-[18px] font-medium text-[#1b1b1b]">Manage Your Fragrance Catalogue</h2>
+         <Link
+-          href="/products/new"
++          href={productsHref({ q: data.query, page: data.page, modal: "new" })}
++          scroll={false}
+           className="inline-flex h-[39px] items-center gap-2.5 rounded-xl bg-magenta-deep px-7 text-[14px] text-white transition-[filter] hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-magenta-deep"
+         >
+           <Plus size={18} strokeWidth={1.75} aria-hidden="true" />
+@@ -44,19 +80,28 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
+       </div>
+ 
+       <div className="mt-8">
+-        <ProductSearch initialQuery={data.query} />
++        <ListSearch
++          basePath="/products"
++          initialQuery={data.query}
++          placeholder="Search Product"
++          label="Search products"
++        />
+       </div>
+ 
+       <div className="mt-12">
+-        <ProductsTable rows={data.rows} query={data.query} />
+-        <ProductsPagination
++        <ProductsTable rows={data.rows} query={data.query} page={data.page} />
++        <ListPagination
++          basePath="/products"
+           page={data.page}
+           pageCount={data.pageCount}
+           pageSize={PRODUCTS_PAGE_SIZE}
+           total={data.total}
+           query={data.query}
++          noun="products"
+         />
+       </div>
++
++      {modal}
+     </div>
+   );
+ }
+diff --git a/apps/admin/src/app/api/products/[id]/route.ts b/apps/admin/src/app/api/products/[id]/route.ts
+index 90ab397..6ebdc4a 100644
+--- a/apps/admin/src/app/api/products/[id]/route.ts
++++ b/apps/admin/src/app/api/products/[id]/route.ts
+@@ -19,7 +19,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
+     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+   }
+ 
+-  const parsed = parseProductInput(body);
++  const parsed = parseProductInput(body, "edit");
+   if (!parsed.ok) {
+     return NextResponse.json(
+       { error: "Please fix the highlighted fields.", fieldErrors: parsed.errors },
+diff --git a/apps/admin/src/app/api/products/route.ts b/apps/admin/src/app/api/products/route.ts
+index abee352..a4e5a21 100644
+--- a/apps/admin/src/app/api/products/route.ts
++++ b/apps/admin/src/app/api/products/route.ts
+@@ -16,7 +16,7 @@ export async function POST(request: Request) {
+     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+   }
+ 
+-  const parsed = parseProductInput(body);
++  const parsed = parseProductInput(body, "create");
+   if (!parsed.ok) {
+     return NextResponse.json(
+       { error: "Please fix the highlighted fields.", fieldErrors: parsed.errors },
+diff --git a/apps/admin/src/app/api/uploads/route.ts b/apps/admin/src/app/api/uploads/route.ts
+new file mode 100644
+index 0000000..18bea5e
+--- /dev/null
++++ b/apps/admin/src/app/api/uploads/route.ts
+@@ -0,0 +1,42 @@
++import { NextResponse } from "next/server";
++import { getCurrentAdmin } from "@/lib/auth";
++import { MAX_UPLOAD_BYTES } from "@/lib/product-types";
++import { prepareImage, sniffImage, storeImage, UploadError } from "@/lib/uploads";
++
++export async function POST(request: Request) {
++  const admin = await getCurrentAdmin();
++  if (!admin) {
++    return NextResponse.json({ error: "Not signed in" }, { status: 401 });
++  }
++
++  let form: FormData;
++  try {
++    form = await request.formData();
++  } catch {
++    return NextResponse.json({ error: "Invalid upload." }, { status: 400 });
++  }
++
++  const file = form.get("file");
++  if (!(file instanceof File) || file.size === 0) {
++    return NextResponse.json({ error: "Choose an image to upload." }, { status: 400 });
++  }
++  if (file.size > MAX_UPLOAD_BYTES) {
++    return NextResponse.json({ error: "Images can be up to 5MB." }, { status: 413 });
++  }
++
++  try {
++    const buf = Buffer.from(await file.arrayBuffer());
++    const kind = sniffImage(buf);
++    if (!kind) {
++      return NextResponse.json({ error: "Use a PNG, JPG or GIF image." }, { status: 415 });
++    }
++    const url = await storeImage(await prepareImage(buf, kind));
++    return NextResponse.json({ url }, { status: 201 });
++  } catch (error) {
++    if (error instanceof UploadError) {
++      return NextResponse.json({ error: error.message }, { status: error.status });
++    }
++    console.error("Upload failed", error);
++    return NextResponse.json({ error: "Upload failed. Try again." }, { status: 500 });
++  }
++}
+diff --git a/apps/admin/src/components/admin-nav.ts b/apps/admin/src/components/admin-nav.ts
+index 3a8dba1..f3bbedb 100644
+--- a/apps/admin/src/components/admin-nav.ts
++++ b/apps/admin/src/components/admin-nav.ts
+@@ -36,8 +36,6 @@ export function isActivePath(pathname: string, href: string): boolean {
+ 
+ // Page titles that differ from the (singular) sidebar label, per the design.
+ const TITLE_OVERRIDES: ReadonlyArray<readonly [RegExp, string]> = [
+-  [/^\/products\/new\/?$/, "Add Product"],
+-  [/^\/products\/[^/]+\/edit\/?$/, "Edit Product"],
+   [/^\/products\/?$/, "Products"],
+ ];
+ 
+diff --git a/apps/admin/src/components/orders/OrderDetails.tsx b/apps/admin/src/components/orders/OrderDetails.tsx
+new file mode 100644
+index 0000000..ba88af1
+--- /dev/null
++++ b/apps/admin/src/components/orders/OrderDetails.tsx
+@@ -0,0 +1,110 @@
++import { formatNgn } from "@/lib/format";
++import type { OrderDetail, PaymentMethodValue } from "@/lib/order-types";
++import { OrderStatusBadge } from "./OrderStatusBadge";
++
++const PAYMENT_LABELS: Record<PaymentMethodValue, string> = {
++  CARD: "Card",
++  BANK_TRANSFER: "Bank transfer",
++  PAY_ON_DELIVERY: "Pay on delivery",
++};
++
++const WHEN = new Intl.DateTimeFormat("en-GB", {
++  day: "numeric",
++  month: "short",
++  year: "numeric",
++  hour: "2-digit",
++  minute: "2-digit",
++  hour12: true,
++  timeZone: "Africa/Lagos",
++});
++
++function Block({ title, children }: { title: string; children: React.ReactNode }) {
++  return (
++    <section className="rounded-2xl bg-white p-5">
++      <h3 className="mb-3 text-[14px] font-semibold text-[#111]">{title}</h3>
++      {children}
++    </section>
++  );
++}
++
++/**
++ * Read-only order summary. A stand-in until the order details design arrives —
++ * it shows what's needed to fulfil an order but can't change its status yet.
++ */
++export function OrderDetails({ order }: { order: OrderDetail }) {
++  return (
++    <div className="space-y-4 px-6 pb-10 pt-8 text-[13px] text-[#1b1b1b] sm:px-12">
++      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
++        <OrderStatusBadge status={order.status} />
++        <span>{WHEN.format(new Date(order.createdAt))}</span>
++        <span>Payment: {PAYMENT_LABELS[order.paymentMethod]}</span>
++      </div>
++
++      <div className="grid gap-4 md:grid-cols-2">
++        <Block title="Customer">
++          <p className="font-medium">
++            {order.firstName} {order.lastName}
++          </p>
++          <p className="mt-1 break-all">{order.email}</p>
++          <p className="mt-1">{order.phone}</p>
++        </Block>
++        <Block title="Delivery address">
++          <p>{order.address}</p>
++          <p className="mt-1">
++            {order.city}, {order.state}
++          </p>
++          {order.customerNote ? (
++            <p className="mt-3 rounded-lg bg-surface px-3 py-2 text-[12px] text-[#52525b]">
++              Note: {order.customerNote}
++            </p>
++          ) : null}
++        </Block>
++      </div>
++
++      <Block title={`Items (${order.items.reduce((n, i) => n + i.quantity, 0)})`}>
++        <ul className="divide-y divide-[#ececec]">
++          {order.items.map((item) => (
++            <li key={item.id} className="flex items-center gap-4 py-3 first:pt-0 last:pb-0">
++              {item.image ? (
++                // eslint-disable-next-line @next/next/no-img-element
++                <img src={item.image} alt="" className="size-12 shrink-0 rounded-md bg-surface object-cover" />
++              ) : (
++                <span aria-hidden="true" className="size-12 shrink-0 rounded-md bg-blush" />
++              )}
++              <span className="min-w-0 flex-1">
++                <span className="block truncate font-medium">{item.name}</span>
++                <span className="text-[12px] text-[#52525b]">
++                  {item.quantity} × {formatNgn(item.priceEach)}
++                </span>
++              </span>
++              <span className="whitespace-nowrap font-medium">
++                {formatNgn(item.quantity * item.priceEach)}
++              </span>
++            </li>
++          ))}
++        </ul>
++
++        <dl className="mt-4 space-y-1.5 border-t border-[#ececec] pt-4 text-[13px]">
++          <div className="flex justify-between">
++            <dt className="text-[#52525b]">Subtotal</dt>
++            <dd>{formatNgn(order.subtotal)}</dd>
++          </div>
++          <div className="flex justify-between">
++            <dt className="text-[#52525b]">Shipping</dt>
++            <dd>{formatNgn(order.shippingFee)}</dd>
++          </div>
++          {order.discount > 0 ? (
++            <div className="flex justify-between">
++              <dt className="text-[#52525b]">Discount</dt>
++              <dd>-{formatNgn(order.discount)}</dd>
++            </div>
++          ) : null}
++          <div className="flex justify-between pt-1 text-[15px] font-semibold">
++            <dt>Total</dt>
++            <dd>{formatNgn(order.total)}</dd>
++          </div>
++        </dl>
++      </Block>
++    </div>
++  );
++}
+diff --git a/apps/admin/src/components/orders/OrderStats.tsx b/apps/admin/src/components/orders/OrderStats.tsx
+new file mode 100644
+index 0000000..9226fd2
+--- /dev/null
++++ b/apps/admin/src/components/orders/OrderStats.tsx
+@@ -0,0 +1,42 @@
++import type { OrderStats } from "@/lib/order-types";
++import { formatSignedPercent } from "@/lib/format";
++
++const CARD =
++  "flex min-h-[132px] flex-col justify-center rounded-2xl border border-black/[0.04] bg-white px-7 py-6 sm:h-[165px] sm:w-[187px]";
++
++function growthColor(pct: number) {
++  return pct > 0 ? "text-positive" : pct < 0 ? "text-negative" : "text-[#52525b]";
++}
++
++export function OrderStatsCards({ stats }: { stats: OrderStats }) {
++  const fmt = new Intl.NumberFormat("en-NG");
++  const change = stats.totalOrdersChangePct;
++  return (
++    <div className="grid grid-cols-1 gap-4 sm:flex sm:justify-between">
++      <section className={CARD} aria-label="Total orders">
++        <h3 className="text-[17px] font-medium text-[#1b1b1b]">Total Orders</h3>
++        <p className="mt-2 text-[30px] font-semibold leading-9 text-[#111]">
++          {fmt.format(stats.totalOrders)}
++        </p>
++        <p className="mt-0.5 text-[12px] text-[#1b1b1b]">
++          {change !== null ? (
++            <span className={growthColor(change)}>{formatSignedPercent(change)}</span>
++          ) : null}
++          (30 days)
++        </p>
++      </section>
++      <section className={CARD} aria-label="Total shipped">
++        <h3 className="text-[17px] font-medium text-[#1b1b1b]">Total Shipped</h3>
++        <p className="mt-2 text-[30px] font-semibold leading-9 text-[#111]">
++          {fmt.format(stats.totalShipped)}
++        </p>
++      </section>
++      <section className={CARD} aria-label="Pending orders">
++        <h3 className="text-[17px] font-medium text-[#1b1b1b]">Pending Order</h3>
++        <p className="mt-2 text-[30px] font-semibold leading-9 text-[#111]">
++          {fmt.format(stats.pendingOrders)}
++        </p>
++      </section>
++    </div>
++  );
++}
+diff --git a/apps/admin/src/components/orders/OrderStatusBadge.tsx b/apps/admin/src/components/orders/OrderStatusBadge.tsx
+new file mode 100644
+index 0000000..70a5ae4
+--- /dev/null
++++ b/apps/admin/src/components/orders/OrderStatusBadge.tsx
+@@ -0,0 +1,20 @@
++import type { OrderStatusValue } from "@/lib/dashboard-types";
++
++const STATUS: Record<OrderStatusValue, { label: string; className: string }> = {
++  PENDING: { label: "Pending", className: "bg-[#fff0e3] text-[#c2620f]" },
++  PREPARING: { label: "Preparing", className: "bg-blush text-magenta-deep" },
++  SHIPPED: { label: "Shipped", className: "bg-[#e3f0fd] text-[#0a6bd6]" },
++  DELIVERED: { label: "Delivered", className: "bg-[#e3f5e8] text-[#1a7a38]" },
++  CANCELLED: { label: "Cancelled", className: "bg-[#fde8e8] text-negative" },
++};
++
++export function OrderStatusBadge({ status }: { status: OrderStatusValue }) {
++  const { label, className } = STATUS[status];
++  return (
++    <span
++      className={`inline-flex items-center rounded-full px-4 py-1.5 text-[11px] font-medium ${className}`}
++    >
++      {label}
++    </span>
++  );
++}
+diff --git a/apps/admin/src/components/orders/OrdersTable.tsx b/apps/admin/src/components/orders/OrdersTable.tsx
+new file mode 100644
+index 0000000..92813be
+--- /dev/null
++++ b/apps/admin/src/components/orders/OrdersTable.tsx
+@@ -0,0 +1,77 @@
++import { Eye } from "lucide-react";
++import Link from "next/link";
++import { formatNgn, formatOrderDate } from "@/lib/format";
++import type { OrderRow } from "@/lib/order-types";
++import { ordersHref } from "@/lib/orders-url";
++import { OrderStatusBadge } from "./OrderStatusBadge";
++
++const TH = "whitespace-nowrap px-3 py-[22px] text-left text-[13px] font-semibold leading-4 text-[#111]";
++const TD = "px-3 text-[12px] text-[#1b1b1b]";
++
++export function OrdersTable({
++  rows,
++  query,
++  page,
++}: {
++  rows: OrderRow[];
++  query: string;
++  page: number;
++}) {
++  return (
++    <div className="overflow-x-auto rounded-2xl bg-white md:min-h-[744px]">
++      <table className="w-full min-w-[980px] border-collapse">
++        <thead>
++          <tr className="border-b border-[#ececec]">
++            <th scope="col" className={`${TH} pl-6`}>Order ID</th>
++            <th scope="col" className={TH}>Customer</th>
++            <th scope="col" className={TH}>Email</th>
++            <th scope="col" className={TH}>Total Price</th>
++            <th scope="col" className={TH}>Date Ordered</th>
++            <th scope="col" className={TH}>Total Item</th>
++            <th scope="col" className={`${TH} text-center`}>Status</th>
++            <th scope="col" className={`${TH} pr-6 text-center`}>Action</th>
++          </tr>
++        </thead>
++        <tbody>
++          {rows.length === 0 ? (
++            <tr>
++              <td colSpan={8} className="px-6 py-16 text-center text-[14px] text-[#71717a]">
++                {query ? `No orders match “${query}”.` : "No orders yet."}
++              </td>
++            </tr>
++          ) : (
++            rows.map((o) => (
++              <tr key={o.id} className="h-[85px] border-b border-[#ececec]">
++                <td className={`${TD} pl-6`}>
++                  <span className="break-all">#{o.orderNumber}</span>
++                </td>
++                <td className={TD}>
++                  <span className="line-clamp-2 max-w-[130px]">{o.customerName}</span>
++                </td>
++                <td className={TD}>
++                  <span className="line-clamp-2 max-w-[190px] break-all">{o.email}</span>
++                </td>
++                <td className={`${TD} whitespace-nowrap`}>{formatNgn(o.total)}</td>
++                <td className={`${TD} whitespace-nowrap`}>{formatOrderDate(o.createdAt)}</td>
++                <td className={TD}>{o.itemCount}</td>
++                <td className="px-3 text-center">
++                  <OrderStatusBadge status={o.status} />
++                </td>
++                <td className="px-3 pr-6 text-center">
++                  <Link
++                    href={ordersHref({ q: query, page, view: o.id })}
++                    scroll={false}
++                    aria-label={`View order ${o.orderNumber}`}
++                    className="inline-flex size-9 items-center justify-center rounded-lg text-[#1b1b1b] transition-colors hover:bg-blush hover:text-magenta-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-magenta-deep"
++                  >
++                    <Eye size={20} strokeWidth={1.5} />
++                  </Link>
++                </td>
++              </tr>
++            ))
++          )}
++        </tbody>
++      </table>
++    </div>
++  );
++}
+diff --git a/apps/admin/src/components/products/ProductForm.tsx b/apps/admin/src/components/products/ProductForm.tsx
+deleted file mode 100644
+index 78b703c..0000000
+--- a/apps/admin/src/components/products/ProductForm.tsx
++++ /dev/null
+@@ -1,381 +0,0 @@
+-"use client";
+-
+-import { ArrowLeft, ImagePlus, Loader2, Plus, X } from "lucide-react";
+-import Link from "next/link";
+-import { useRouter } from "next/navigation";
+-import { useId, useState, type ReactNode } from "react";
+-import {
+-  GENDER_OPTIONS,
+-  MAX_PRODUCT_IMAGES,
+-  type FieldErrors,
+-  type ProductFormValues,
+-} from "@/lib/product-types";
+-
+-const INPUT =
+-  "h-11 w-full rounded-xl border border-[#d4d4d8] bg-white px-3.5 text-[14px] text-[#1b1b1b] outline-none placeholder:text-[#b5b5b5] focus:border-magenta-deep focus:ring-2 focus:ring-magenta-deep/15 aria-[invalid=true]:border-negative";
+-
+-function Field({
+-  label,
+-  htmlFor,
+-  error,
+-  hint,
+-  children,
+-}: {
+-  label: string;
+-  htmlFor: string;
+-  error?: string;
+-  hint?: string;
+-  children: ReactNode;
+-}) {
+-  return (
+-    <div>
+-      <label htmlFor={htmlFor} className="mb-1.5 block text-[13px] font-medium text-[#1b1b1b]">
+-        {label}
+-      </label>
+-      {children}
+-      {error ? (
+-        <p id={`${htmlFor}-error`} className="mt-1.5 text-[12px] text-negative">
+-          {error}
+-        </p>
+-      ) : hint ? (
+-        <p className="mt-1.5 text-[12px] text-[#71717a]">{hint}</p>
+-      ) : null}
+-    </div>
+-  );
+-}
+-
+-export function ProductForm({
+-  mode,
+-  productId,
+-  initial,
+-  brands,
+-  collections,
+-}: {
+-  mode: "create" | "edit";
+-  productId?: string;
+-  initial: ProductFormValues;
+-  brands: string[];
+-  collections: string[];
+-}) {
+-  const router = useRouter();
+-  const uid = useId();
+-  const id = (name: string) => `${uid}-${name}`;
+-
+-  const [values, setValues] = useState<ProductFormValues>(initial);
+-  const [errors, setErrors] = useState<FieldErrors>({});
+-  const [formError, setFormError] = useState<string | null>(null);
+-  const [saving, setSaving] = useState(false);
+-
+-  function set<K extends keyof ProductFormValues>(key: K, value: ProductFormValues[K]) {
+-    setValues((v) => ({ ...v, [key]: value }));
+-    setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
+-  }
+-
+-  function setImage(index: number, url: string) {
+-    set(
+-      "images",
+-      values.images.map((u, i) => (i === index ? url : u)),
+-    );
+-  }
+-
+-  async function submit(e: React.FormEvent) {
+-    e.preventDefault();
+-    if (saving) return;
+-    setSaving(true);
+-    setFormError(null);
+-    setErrors({});
+-    try {
+-      const res = await fetch(mode === "create" ? "/api/products" : `/api/products/${productId}`, {
+-        method: mode === "create" ? "POST" : "PATCH",
+-        headers: { "content-type": "application/json" },
+-        body: JSON.stringify(values),
+-      });
+-      const data = (await res.json().catch(() => ({}))) as {
+-        error?: string;
+-        fieldErrors?: FieldErrors;
+-      };
+-      if (!res.ok) {
+-        if (data.fieldErrors) setErrors(data.fieldErrors);
+-        setFormError(data.error ?? "Could not save the product.");
+-        return;
+-      }
+-      router.push("/products");
+-      router.refresh();
+-    } catch {
+-      setFormError("Network error — check your connection and try again.");
+-    } finally {
+-      setSaving(false);
+-    }
+-  }
+-
+-  const fieldProps = (name: keyof ProductFormValues) => ({
+-    id: id(name),
+-    "aria-invalid": errors[name] ? true : undefined,
+-    "aria-describedby": errors[name] ? `${id(name)}-error` : undefined,
+-  });
+-
+-  const filledImages = values.images.filter((u) => u.trim());
+-
+-  return (
+-    <form onSubmit={submit} noValidate className="px-4 pb-12 pt-8 sm:px-8">
+-      <Link
+-        href="/products"
+-        className="inline-flex items-center gap-2 text-[13px] text-[#52525b] hover:text-magenta-deep"
+-      >
+-        <ArrowLeft size={16} aria-hidden="true" />
+-        Back to products
+-      </Link>
+-
+-      <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+-        <div className="space-y-5 rounded-2xl bg-white p-6">
+-          <h2 className="text-[18px] font-medium text-[#1b1b1b]">
+-            {mode === "create" ? "Add a fragrance" : "Edit fragrance"}
+-          </h2>
+-
+-          <Field label="Product name" htmlFor={id("name")} error={errors.name}>
+-            <input
+-              {...fieldProps("name")}
+-              className={INPUT}
+-              value={values.name}
+-              onChange={(e) => set("name", e.target.value)}
+-              placeholder="e.g. Lattafa Mayar"
+-              maxLength={120}
+-              autoComplete="off"
+-            />
+-          </Field>
+-
+-          <div className="grid gap-5 sm:grid-cols-2">
+-            <Field label="Brand" htmlFor={id("brand")} error={errors.brand} hint="Pick one or type a new brand.">
+-              <input
+-                {...fieldProps("brand")}
+-                list={id("brands")}
+-                className={INPUT}
+-                value={values.brand}
+-                onChange={(e) => set("brand", e.target.value)}
+-                placeholder="e.g. Lattafa"
+-                maxLength={80}
+-                autoComplete="off"
+-              />
+-              <datalist id={id("brands")}>
+-                {brands.map((b) => (
+-                  <option key={b} value={b} />
+-                ))}
+-              </datalist>
+-            </Field>
+-
+-            <Field
+-              label="Collection"
+-              htmlFor={id("collection")}
+-              error={errors.collection}
+-              hint="Groups products on the storefront."
+-            >
+-              <input
+-                {...fieldProps("collection")}
+-                list={id("collections")}
+-                className={INPUT}
+-                value={values.collection}
+-                onChange={(e) => set("collection", e.target.value)}
+-                placeholder="e.g. Arabian Oud"
+-                maxLength={80}
+-                autoComplete="off"
+-              />
+-              <datalist id={id("collections")}>
+-                {collections.map((c) => (
+-                  <option key={c} value={c} />
+-                ))}
+-              </datalist>
+-            </Field>
+-
+-            <Field label="For" htmlFor={id("gender")} error={errors.gender}>
+-              <select
+-                {...fieldProps("gender")}
+-                className={INPUT}
+-                value={values.gender}
+-                onChange={(e) => set("gender", e.target.value)}
+-              >
+-                <option value="">Not specified</option>
+-                {GENDER_OPTIONS.map((g) => (
+-                  <option key={g} value={g}>
+-                    {g}
+-                  </option>
+-                ))}
+-              </select>
+-            </Field>
+-
+-            <Field
+-              label="Scent profile"
+-              htmlFor={id("scentProfile")}
+-              error={errors.scentProfile}
+-              hint="Shown under the name, e.g. Woody, Floral, Oud."
+-            >
+-              <input
+-                {...fieldProps("scentProfile")}
+-                className={INPUT}
+-                value={values.scentProfile}
+-                onChange={(e) => set("scentProfile", e.target.value)}
+-                placeholder="e.g. Woody"
+-                maxLength={60}
+-                autoComplete="off"
+-              />
+-            </Field>
+-          </div>
+-
+-          <div className="grid gap-5 sm:grid-cols-3">
+-            <Field label="Price (NGN)" htmlFor={id("price")} error={errors.price}>
+-              <input
+-                {...fieldProps("price")}
+-                className={INPUT}
+-                value={values.price}
+-                onChange={(e) => set("price", e.target.value)}
+-                inputMode="decimal"
+-                placeholder="18000"
+-                autoComplete="off"
+-              />
+-            </Field>
+-            <Field label="Stock" htmlFor={id("stock")} error={errors.stock}>
+-              <input
+-                {...fieldProps("stock")}
+-                className={INPUT}
+-                value={values.stock}
+-                onChange={(e) => set("stock", e.target.value)}
+-                inputMode="numeric"
+-                autoComplete="off"
+-              />
+-            </Field>
+-            <Field label="Size (ml)" htmlFor={id("volumeMl")} error={errors.volumeMl}>
+-              <input
+-                {...fieldProps("volumeMl")}
+-                className={INPUT}
+-                value={values.volumeMl}
+-                onChange={(e) => set("volumeMl", e.target.value)}
+-                inputMode="numeric"
+-                autoComplete="off"
+-              />
+-            </Field>
+-          </div>
+-
+-          <Field label="Description" htmlFor={id("description")} error={errors.description}>
+-            <textarea
+-              {...fieldProps("description")}
+-              className={`${INPUT} h-36 resize-y py-3 leading-6`}
+-              value={values.description}
+-              onChange={(e) => set("description", e.target.value)}
+-              maxLength={5000}
+-              placeholder="Notes, longevity, when to wear it…"
+-            />
+-          </Field>
+-
+-          <fieldset className="flex flex-wrap gap-x-8 gap-y-3">
+-            <legend className="sr-only">Storefront badges</legend>
+-            <label className="flex items-center gap-2.5 text-[14px] text-[#1b1b1b]">
+-              <input
+-                type="checkbox"
+-                checked={values.isBestSeller}
+-                onChange={(e) => set("isBestSeller", e.target.checked)}
+-                className="size-4 accent-magenta-deep"
+-              />
+-              Best seller
+-            </label>
+-            <label className="flex items-center gap-2.5 text-[14px] text-[#1b1b1b]">
+-              <input
+-                type="checkbox"
+-                checked={values.isNewProduct}
+-                onChange={(e) => set("isNewProduct", e.target.checked)}
+-                className="size-4 accent-magenta-deep"
+-              />
+-              New arrival
+-            </label>
+-          </fieldset>
+-        </div>
+-
+-        <div className="space-y-5">
+-          <div className="rounded-2xl bg-white p-6">
+-            <h3 className="text-[15px] font-medium text-[#1b1b1b]">Images</h3>
+-            <p className="mt-1 text-[12px] leading-5 text-[#71717a]">
+-              Paste image links. The first one is the main photo shown in the shop.
+-            </p>
+-
+-            <div className="mt-4 space-y-3">
+-              {values.images.map((url, index) => (
+-                <div key={index} className="flex items-center gap-2.5">
+-                  <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-surface text-[#b5b5b5]">
+-                    {url.trim() ? (
+-                      // eslint-disable-next-line @next/next/no-img-element
+-                      <img src={url.trim()} alt="" className="size-full object-cover" />
+-                    ) : (
+-                      <ImagePlus size={18} aria-hidden="true" />
+-                    )}
+-                  </span>
+-                  <input
+-                    aria-label={`Image ${index + 1} link`}
+-                    className={`${INPUT} min-w-0 flex-1`}
+-                    value={url}
+-                    onChange={(e) => setImage(index, e.target.value)}
+-                    placeholder="https://…"
+-                    inputMode="url"
+-                    autoComplete="off"
+-                  />
+-                  {values.images.length > 1 ? (
+-                    <button
+-                      type="button"
+-                      onClick={() =>
+-                        set(
+-                          "images",
+-                          values.images.filter((_, i) => i !== index),
+-                        )
+-                      }
+-                      aria-label={`Remove image ${index + 1}`}
+-                      className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-[#52525b] hover:bg-negative/10 hover:text-negative"
+-                    >
+-                      <X size={18} />
+-                    </button>
+-                  ) : null}
+-                </div>
+-              ))}
+-            </div>
+-
+-            {errors.images ? <p className="mt-2 text-[12px] text-negative">{errors.images}</p> : null}
+-
+-            {values.images.length < MAX_PRODUCT_IMAGES ? (
+-              <button
+-                type="button"
+-                onClick={() => set("images", [...values.images, ""])}
+-                className="mt-4 inline-flex items-center gap-2 text-[13px] font-medium text-magenta-deep hover:underline"
+-              >
+-                <Plus size={16} aria-hidden="true" />
+-                Add another image
+-              </button>
+-            ) : null}
+-            {filledImages.length === 0 ? (
+-              <p className="mt-3 text-[12px] text-[#71717a]">
+-                No image yet — the shop will show a placeholder bottle.
+-              </p>
+-            ) : null}
+-          </div>
+-
+-          <div className="rounded-2xl bg-white p-6">
+-            {formError ? (
+-              <p role="alert" className="mb-4 rounded-lg bg-negative/10 px-3 py-2 text-[13px] text-negative">
+-                {formError}
+-              </p>
+-            ) : null}
+-            <button
+-              type="submit"
+-              disabled={saving}
+-              className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-magenta-deep text-[14px] font-medium text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
+-            >
+-              {saving ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : null}
+-              {saving ? "Saving…" : mode === "create" ? "Add product" : "Save changes"}
+-            </button>
+-            <Link
+-              href="/products"
+-              className="mt-3 flex h-11 w-full items-center justify-center rounded-xl border border-[#d4d4d8] text-[14px] text-[#1b1b1b] hover:bg-surface"
+-            >
+-              Cancel
+-            </Link>
+-          </div>
+-        </div>
+-      </div>
+-    </form>
+-  );
+-}
+diff --git a/apps/admin/src/components/products/ProductModal.tsx b/apps/admin/src/components/products/ProductModal.tsx
+new file mode 100644
+index 0000000..9dae9b8
+--- /dev/null
++++ b/apps/admin/src/components/products/ProductModal.tsx
+@@ -0,0 +1,642 @@
++"use client";
++
++import {
++  ChevronDown,
++  ChevronLeft,
++  ChevronRight,
++  ImageIcon,
++  Link2,
++  Loader2,
++  Trash2,
++  Upload,
++} from "lucide-react";
++import { useRouter } from "next/navigation";
++import { useId, useRef, useState, type ReactNode } from "react";
++import { Modal } from "@/components/ui/Modal";
++import {
++  GENDER_LABELS,
++  GENDER_OPTIONS,
++  MAX_PRODUCT_IMAGES,
++  MAX_UPLOAD_BYTES,
++  SCENT_OPTIONS,
++  VOLUME_OPTIONS,
++  type FieldErrors,
++  type ProductFormValues,
++} from "@/lib/product-types";
++import { isAllowedImageType, shrinkImage } from "./image-utils";
++
++const CONTROL =
++  "h-[52px] w-full rounded-xl border border-transparent bg-white px-4 text-[14px] text-[#1b1b1b] outline-none placeholder:text-[#b5b5b5] focus:border-magenta-deep focus:ring-2 focus:ring-magenta-deep/15 aria-[invalid=true]:border-negative";
++const TEXTAREA = `${CONTROL} h-[150px] resize-y py-4 leading-6`;
++const SECTION_TITLE = "text-[18px] font-medium text-[#1b1b1b]";
++
++function Field({
++  label,
++  htmlFor,
++  required,
++  optional,
++  error,
++  hint,
++  className,
++  children,
++}: {
++  label: string;
++  htmlFor: string;
++  required?: boolean;
++  optional?: boolean;
++  error?: string;
++  hint?: string;
++  className?: string;
++  children: ReactNode;
++}) {
++  return (
++    <div className={className}>
++      <label htmlFor={htmlFor} className="mb-2.5 block text-[14px] font-medium text-[#1b1b1b]">
++        {label}
++        {required ? " *" : null}
++        {optional ? <span className="font-normal text-[#71717a]"> (optional)</span> : null}
++      </label>
++      {children}
++      {error ? (
++        <p id={`${htmlFor}-error`} role="alert" className="mt-1.5 text-[12px] text-negative">
++          {error}
++        </p>
++      ) : hint ? (
++        <p className="mt-1.5 text-[12px] text-[#71717a]">{hint}</p>
++      ) : null}
++    </div>
++  );
++}
++
++function SelectBox({ children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) {
++  return (
++    <div className="relative">
++      <select {...props} className={`${CONTROL} appearance-none pr-11`}>
++        {children}
++      </select>
++      <ChevronDown
++        size={16}
++        strokeWidth={2.5}
++        aria-hidden="true"
++        className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#1b1b1b]"
++      />
++    </div>
++  );
++}
++
++export function ProductModal({
++  mode,
++  productId,
++  initial,
++  brands,
++  collections,
++  closeHref,
++}: {
++  mode: "create" | "edit";
++  productId?: string;
++  initial: ProductFormValues;
++  brands: string[];
++  collections: string[];
++  closeHref: string;
++}) {
++  const router = useRouter();
++  const uid = useId();
++  const id = (name: string) => `${uid}-${name}`;
++  const fileInput = useRef<HTMLInputElement>(null);
++
++  const [values, setValues] = useState<ProductFormValues>(initial);
++  const [errors, setErrors] = useState<FieldErrors>({});
++  const [formError, setFormError] = useState<string | null>(null);
++  const [saving, setSaving] = useState(false);
++  const [active, setActive] = useState(0);
++  const [uploading, setUploading] = useState(0);
++  const [imageError, setImageError] = useState<string | null>(null);
++  const [dragging, setDragging] = useState(false);
++  const [showLink, setShowLink] = useState(false);
++  const [linkValue, setLinkValue] = useState("");
++
++  function set<K extends keyof ProductFormValues>(key: K, value: ProductFormValues[K]) {
++    setValues((v) => ({ ...v, [key]: value }));
++    setErrors((e) => (e[key] ? { ...e, [key]: undefined } : e));
++  }
++
++  const imageCount = values.images.length;
++  const shown = Math.min(active, Math.max(0, imageCount - 1));
++  const room = MAX_PRODUCT_IMAGES - imageCount - uploading;
++
++  function appendImage(url: string) {
++    setValues((v) =>
++      v.images.length >= MAX_PRODUCT_IMAGES ? v : { ...v, images: [...v.images, url] },
++    );
++    setErrors((e) => (e.images ? { ...e, images: undefined } : e));
++  }
++
++  async function uploadFiles(fileList: FileList | File[]) {
++    const files = Array.from(fileList);
++    if (files.length === 0) return;
++    setImageError(null);
++
++    if (room <= 0) {
++      setImageError(`You can add up to ${MAX_PRODUCT_IMAGES} images.`);
++      return;
++    }
++    const batch = files.slice(0, room);
++    const notes: string[] = [];
++    if (files.length > room) notes.push(`Only ${MAX_PRODUCT_IMAGES} images are allowed — extra files were skipped.`);
++
++    setUploading((n) => n + batch.length);
++    for (const original of batch) {
++      try {
++        if (!isAllowedImageType(original)) {
++          notes.push(`${original.name}: use a PNG, JPG or GIF.`);
++          continue;
++        }
++        if (original.size > MAX_UPLOAD_BYTES) {
++          notes.push(`${original.name}: images can be up to 5MB.`);
++          continue;
++        }
++        const file = await shrinkImage(original);
++        const body = new FormData();
++        body.append("file", file);
++        const res = await fetch("/api/uploads", { method: "POST", body });
++        const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
++        if (res.status === 413 && !data.error) {
++          notes.push(`${original.name}: file is too large to upload.`);
++        } else if (!res.ok || !data.url) {
++          notes.push(`${original.name}: ${data.error ?? "upload failed."}`);
++        } else {
++          appendImage(data.url);
++        }
++      } catch {
++        notes.push(`${original.name}: network error — try again.`);
++      } finally {
++        setUploading((n) => n - 1);
++      }
++    }
++    if (notes.length) setImageError(notes.join(" "));
++    if (fileInput.current) fileInput.current.value = "";
++  }
++
++  function addLink() {
++    const url = linkValue.trim();
++    if (!url) return;
++    if (!/^https?:\/\//i.test(url)) {
++      setImageError("Image links must start with https://");
++      return;
++    }
++    if (values.images.includes(url)) {
++      setImageError("That image is already added.");
++      return;
++    }
++    setImageError(null);
++    appendImage(url);
++    setLinkValue("");
++    setShowLink(false);
++  }
++
++  function removeImage(index: number) {
++    set(
++      "images",
++      values.images.filter((_, i) => i !== index),
++    );
++    setActive((a) => Math.max(0, Math.min(a, imageCount - 2)));
++  }
++
++  async function submit(e: React.FormEvent) {
++    e.preventDefault();
++    if (saving || uploading > 0) return;
++    setSaving(true);
++    setFormError(null);
++    setErrors({});
++    try {
++      const res = await fetch(mode === "create" ? "/api/products" : `/api/products/${productId}`, {
++        method: mode === "create" ? "POST" : "PATCH",
++        headers: { "content-type": "application/json" },
++        body: JSON.stringify(values),
++      });
++      const data = (await res.json().catch(() => ({}))) as {
++        error?: string;
++        fieldErrors?: FieldErrors;
++      };
++      if (!res.ok) {
++        if (data.fieldErrors) setErrors(data.fieldErrors);
++        setFormError(data.error ?? "Could not save the product.");
++        return;
++      }
++      router.replace(closeHref, { scroll: false });
++      router.refresh();
++    } catch {
++      setFormError("Network error — check your connection and try again.");
++    } finally {
++      setSaving(false);
++    }
++  }
++
++  const fp = (name: keyof ProductFormValues) => ({
++    id: id(name),
++    "aria-invalid": errors[name] ? (true as const) : undefined,
++    "aria-describedby": errors[name] ? `${id(name)}-error` : undefined,
++  });
++
++  // Keep a saved value selectable even if it isn't one of the standard options.
++  const volumeNumber = Number(values.volumeMl);
++  const volumeOptions: number[] = [...VOLUME_OPTIONS];
++  if (Number.isInteger(volumeNumber) && volumeNumber > 0 && !volumeOptions.includes(volumeNumber)) {
++    volumeOptions.push(volumeNumber);
++    volumeOptions.sort((a, b) => a - b);
++  }
++  const scentOptions: string[] = [...SCENT_OPTIONS];
++  if (values.scentProfile && !scentOptions.some((s) => s.toLowerCase() === values.scentProfile.toLowerCase())) {
++    scentOptions.push(values.scentProfile);
++  }
++  const scentValue =
++    scentOptions.find((s) => s.toLowerCase() === values.scentProfile.toLowerCase()) ?? "";
++
++  const busy = saving || uploading > 0;
++
++  return (
++    <Modal
++      title={mode === "create" ? "Add New Product" : "Edit Product"}
++      subtitle={
++        mode === "create" ? "Add a New Fragrance to Your Collection" : "Update this fragrance in your collection"
++      }
++      closeHref={closeHref}
++    >
++      <form onSubmit={submit} noValidate>
++        <div className="space-y-12 px-6 pb-8 pt-10 sm:px-12">
++          {/* ---------- Images ---------- */}
++          <section aria-labelledby={id("images-title")}>
++            <h3 id={id("images-title")} className={SECTION_TITLE}>
++              Product Images
++            </h3>
++            <div className="mt-7 grid gap-8 md:grid-cols-2">
++              <div>
++                <div
++                  className={`relative flex h-[300px] items-center justify-center overflow-hidden rounded-2xl border border-dashed bg-white sm:h-[330px] ${
++                    errors.images ? "border-negative" : "border-[#3d3d3d]"
++                  }`}
++                >
++                  {imageCount > 0 ? (
++                    <>
++                      {/* Product images are plain URLs, same as the storefront renders them. */}
++                      {/* eslint-disable-next-line @next/next/no-img-element */}
++                      <img
++                        src={values.images[shown]}
++                        alt={`Product preview ${shown + 1}`}
++                        className="size-full object-cover"
++                      />
++                      <button
++                        type="button"
++                        onClick={() => removeImage(shown)}
++                        aria-label="Remove this image"
++                        className="absolute right-3 top-3 inline-flex size-9 items-center justify-center rounded-full bg-white/90 text-[#1b1b1b] shadow hover:bg-white hover:text-negative"
++                      >
++                        <Trash2 size={18} strokeWidth={1.75} />
++                      </button>
++                      {imageCount > 1 ? (
++                        <>
++                          <button
++                            type="button"
++                            onClick={() => setActive((shown - 1 + imageCount) % imageCount)}
++                            aria-label="Previous image"
++                            className="absolute left-3 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 shadow hover:bg-white"
++                          >
++                            <ChevronLeft size={20} />
++                          </button>
++                          <button
++                            type="button"
++                            onClick={() => setActive((shown + 1) % imageCount)}
++                            aria-label="Next image"
++                            className="absolute right-3 top-1/2 inline-flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 shadow hover:bg-white"
++                          >
++                            <ChevronRight size={20} />
++                          </button>
++                        </>
++                      ) : null}
++                    </>
++                  ) : (
++                    <div className="flex flex-col items-center gap-2 text-[#1b1b1b]">
++                      <ImageIcon size={34} strokeWidth={1.25} aria-hidden="true" />
++                      <span className="text-[13px]">Product Preview</span>
++                    </div>
++                  )}
++                </div>
++                <p className="mt-4 text-center text-[13px] text-[#1b1b1b]" aria-live="polite">
++                  {imageCount > 0 ? `${shown + 1}/${imageCount}` : `0/${MAX_PRODUCT_IMAGES}`}
++                </p>
++              </div>
++
++              <div className="flex flex-col justify-end md:pb-9">
++                <p className="mb-3 text-[13px] font-medium text-[#1b1b1b]">Upload Product Image*</p>
++                <label
++                  onDragOver={(e) => {
++                    e.preventDefault();
++                    setDragging(true);
++                  }}
++                  onDragLeave={() => setDragging(false)}
++                  onDrop={(e) => {
++                    e.preventDefault();
++                    setDragging(false);
++                    void uploadFiles(e.dataTransfer.files);
++                  }}
++                  className={`flex h-[140px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-dashed text-center transition-colors focus-within:ring-2 focus-within:ring-magenta-deep/30 ${
++                    dragging ? "border-magenta-deep bg-blush/60" : "border-[#3d3d3d] bg-white hover:bg-blush/30"
++                  } ${room <= 0 ? "cursor-not-allowed opacity-60" : ""}`}
++                >
++                  <input
++                    ref={fileInput}
++                    type="file"
++                    accept="image/png,image/jpeg,image/gif"
++                    multiple
++                    disabled={room <= 0}
++                    onChange={(e) => e.target.files && void uploadFiles(e.target.files)}
++                    className="sr-only"
++                  />
++                  {uploading > 0 ? (
++                    <>
++                      <Loader2 size={22} className="animate-spin text-magenta-deep" aria-hidden="true" />
++                      <span className="text-[13px]">Uploading…</span>
++                    </>
++                  ) : (
++                    <>
++                      <Upload size={20} strokeWidth={1.75} aria-hidden="true" />
++                      <span className="text-[13px]">Click to Upload</span>
++                      <span className="text-[10px] text-[#52525b]">PNG, JPG,GIF up to 5MB</span>
++                    </>
++                  )}
++                </label>
++
++                <div className="mt-3">
++                  {showLink ? (
++                    <div className="flex gap-2">
++                      <input
++                        aria-label="Image link"
++                        value={linkValue}
++                        onChange={(e) => setLinkValue(e.target.value)}
++                        onKeyDown={(e) => {
++                          if (e.key === "Enter") {
++                            e.preventDefault();
++                            addLink();
++                          }
++                        }}
++                        placeholder="https://…"
++                        inputMode="url"
++                        className="h-10 min-w-0 flex-1 rounded-lg border border-transparent bg-white px-3 text-[13px] outline-none focus:border-magenta-deep"
++                      />
++                      <button
++                        type="button"
++                        onClick={addLink}
++                        disabled={room <= 0}
++                        className="h-10 rounded-lg bg-white px-4 text-[13px] hover:bg-blush disabled:opacity-50"
++                      >
++                        Add
++                      </button>
++                    </div>
++                  ) : (
++                    <button
++                      type="button"
++                      onClick={() => setShowLink(true)}
++                      disabled={room <= 0}
++                      className="inline-flex items-center gap-1.5 text-[12px] text-magenta-deep hover:underline disabled:opacity-50"
++                    >
++                      <Link2 size={14} aria-hidden="true" />
++                      Paste an image link instead
++                    </button>
++                  )}
++                </div>
++                {errors.images || imageError ? (
++                  <p role="alert" className="mt-2 text-[12px] text-negative">
++                    {imageError ?? errors.images}
++                  </p>
++                ) : null}
++              </div>
++            </div>
++          </section>
++
++          {/* ---------- Basic information ---------- */}
++          <section aria-labelledby={id("basic-title")}>
++            <h3 id={id("basic-title")} className={SECTION_TITLE}>
++              Basic Information
++            </h3>
++            <div className="mt-6 grid gap-x-8 gap-y-6 md:grid-cols-2">
++              <Field label="Product Name" htmlFor={id("name")} required error={errors.name}>
++                <input
++                  {...fp("name")}
++                  className={CONTROL}
++                  value={values.name}
++                  onChange={(e) => set("name", e.target.value)}
++                  placeholder="e.g. Qaed Al Fursan"
++                  maxLength={120}
++                  autoComplete="off"
++                />
++              </Field>
++              <Field label="Brand Name" htmlFor={id("brand")} required error={errors.brand}>
++                <input
++                  {...fp("brand")}
++                  list={id("brands")}
++                  className={CONTROL}
++                  value={values.brand}
++                  onChange={(e) => set("brand", e.target.value)}
++                  placeholder="e.g. Lattafa"
++                  maxLength={80}
++                  autoComplete="off"
++                />
++                <datalist id={id("brands")}>
++                  {brands.map((b) => (
++                    <option key={b} value={b} />
++                  ))}
++                </datalist>
++              </Field>
++              <Field label="Price (NGN)" htmlFor={id("price")} required error={errors.price}>
++                <input
++                  {...fp("price")}
++                  className={CONTROL}
++                  value={values.price}
++                  onChange={(e) => set("price", e.target.value)}
++                  inputMode="decimal"
++                  placeholder="18,000"
++                  autoComplete="off"
++                />
++              </Field>
++              <Field label="Volume (ml)" htmlFor={id("volumeMl")} required error={errors.volumeMl}>
++                <SelectBox
++                  {...fp("volumeMl")}
++                  value={values.volumeMl}
++                  onChange={(e) => set("volumeMl", e.target.value)}
++                >
++                  <option value="">Select volume</option>
++                  {volumeOptions.map((v) => (
++                    <option key={v} value={String(v)}>
++                      {v}ml
++                    </option>
++                  ))}
++                </SelectBox>
++              </Field>
++              <Field label="Stock Quantity" htmlFor={id("stock")} required error={errors.stock}>
++                <input
++                  {...fp("stock")}
++                  className={CONTROL}
++                  value={values.stock}
++                  onChange={(e) => set("stock", e.target.value)}
++                  inputMode="numeric"
++                  placeholder="23"
++                  autoComplete="off"
++                />
++              </Field>
++              <Field
++                label="Description"
++                htmlFor={id("description")}
++                required
++                error={errors.description}
++                className="md:col-span-2"
++              >
++                <textarea
++                  {...fp("description")}
++                  className={TEXTAREA}
++                  value={values.description}
++                  onChange={(e) => set("description", e.target.value)}
++                  maxLength={5000}
++                  placeholder={
++                    "• Fruity-Floral Perfume for women\n• Fragrance notes: Sweet fruits on first spray, after few minutes they smell like soft flower and on dry down they give a soft creamy scent"
++                  }
++                />
++              </Field>
++            </div>
++          </section>
++
++          {/* ---------- Categorization ---------- */}
++          <section aria-labelledby={id("cat-title")}>
++            <h3 id={id("cat-title")} className={SECTION_TITLE}>
++              Categorization
++            </h3>
++            <div className="mt-6 grid gap-x-8 gap-y-6 md:grid-cols-2">
++              <Field label="Gender" htmlFor={id("gender")} required error={errors.gender}>
++                <SelectBox
++                  {...fp("gender")}
++                  value={values.gender}
++                  onChange={(e) => set("gender", e.target.value)}
++                >
++                  <option value="">Select gender</option>
++                  {GENDER_OPTIONS.map((g) => (
++                    <option key={g} value={g}>
++                      {GENDER_LABELS[g]}
++                    </option>
++                  ))}
++                </SelectBox>
++              </Field>
++              <Field label="Scent Profile" htmlFor={id("scentProfile")} required error={errors.scentProfile}>
++                <SelectBox
++                  {...fp("scentProfile")}
++                  value={scentValue}
++                  onChange={(e) => set("scentProfile", e.target.value)}
++                >
++                  <option value="">Select scent profile</option>
++                  {scentOptions.map((s) => (
++                    <option key={s} value={s}>
++                      {s}
++                    </option>
++                  ))}
++                </SelectBox>
++              </Field>
++              <Field
++                label="Collection"
++                htmlFor={id("collection")}
++                optional
++                error={errors.collection}
++                hint="Groups the product on the storefront's Collection page."
++              >
++                <input
++                  {...fp("collection")}
++                  list={id("collections")}
++                  className={CONTROL}
++                  value={values.collection}
++                  onChange={(e) => set("collection", e.target.value)}
++                  placeholder="e.g. Arabian Oud"
++                  maxLength={80}
++                  autoComplete="off"
++                />
++                <datalist id={id("collections")}>
++                  {collections.map((c) => (
++                    <option key={c} value={c} />
++                  ))}
++                </datalist>
++              </Field>
++            </div>
++          </section>
++
++          {/* ---------- Additional information ---------- */}
++          <section aria-labelledby={id("extra-title")}>
++            <h3 id={id("extra-title")} className={SECTION_TITLE}>
++              Additional Information
++            </h3>
++            <Field
++              label="Description"
++              htmlFor={id("additionalInfo")}
++              required={mode === "create"}
++              error={errors.additionalInfo}
++              hint="Shown under “Additional Information” on the product page — one point per line."
++              className="mt-6"
++            >
++              <textarea
++                {...fp("additionalInfo")}
++                className={TEXTAREA}
++                value={values.additionalInfo}
++                onChange={(e) => set("additionalInfo", e.target.value)}
++                maxLength={5000}
++                placeholder={
++                  "• Bottle Size: 100ml (3.4 oz)\n• Fragrance notes: Sweet fruits on first spray, after few minutes they smell like soft flower and on dry down they give a soft creamy scent"
++                }
++              />
++            </Field>
++          </section>
++
++          <fieldset className="space-y-3.5 rounded-xl bg-[#e4e8f4] px-4 py-4">
++            <legend className="sr-only">Storefront badges</legend>
++            <label className="flex cursor-pointer items-center gap-4 text-[13px]">
++              <input
++                type="checkbox"
++                checked={values.isBestSeller}
++                onChange={(e) => set("isBestSeller", e.target.checked)}
++                className="size-[18px] rounded accent-[#111]"
++              />
++              Mark as Best seller
++            </label>
++            <label className="flex cursor-pointer items-center gap-4 text-[13px]">
++              <input
++                type="checkbox"
++                checked={values.isNewProduct}
++                onChange={(e) => set("isNewProduct", e.target.checked)}
++                className="size-[18px] rounded accent-[#111]"
++              />
++              Mark as New Product
++            </label>
++          </fieldset>
++        </div>
++
++        <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-x-4 gap-y-3 bg-surface px-6 pb-8 pt-4 sm:px-12">
++          {formError ? (
++            <p role="alert" className="mr-auto text-[13px] text-negative">
++              {formError}
++            </p>
++          ) : null}
++          <button
++            type="button"
++            onClick={() => router.replace(closeHref, { scroll: false })}
++            disabled={saving}
++            className="h-[42px] rounded-lg bg-white px-7 text-[13px] text-[#1b1b1b] shadow-[0_1px_2px_rgba(0,0,0,0.05)] hover:bg-blush disabled:opacity-60"
++          >
++            Cancel
++          </button>
++          <button
++            type="submit"
++            disabled={busy}
++            className="inline-flex h-[42px] items-center gap-2 rounded-lg bg-magenta-deep px-7 text-[13px] font-medium text-white transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-70"
++          >
++            {saving ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : null}
++            {saving ? "Saving…" : uploading > 0 ? "Uploading…" : mode === "create" ? "Add Product" : "Save Changes"}
++          </button>
++        </div>
++      </form>
++    </Modal>
++  );
++}
+diff --git a/apps/admin/src/components/products/ProductsTable.tsx b/apps/admin/src/components/products/ProductsTable.tsx
+index 32c2f3d..721df53 100644
+--- a/apps/admin/src/components/products/ProductsTable.tsx
++++ b/apps/admin/src/components/products/ProductsTable.tsx
+@@ -1,7 +1,8 @@
+ import { SquarePen } from "lucide-react";
+ import Link from "next/link";
+ import type { ProductRow } from "@/lib/product-types";
+-import { formatNaira } from "@/lib/format";
++import { formatNgn } from "@/lib/format";
++import { productsHref } from "@/lib/products-url";
+ import { DeleteProductButton } from "./DeleteProductButton";
+ 
+ const TH = "whitespace-nowrap px-3 py-[22px] text-left text-[13px] font-semibold text-[#111]";
+@@ -30,7 +31,15 @@ function Thumb({ src, name }: { src: string | null; name: string }) {
+   );
+ }
+ 
+-export function ProductsTable({ rows, query }: { rows: ProductRow[]; query: string }) {
++export function ProductsTable({
++  rows,
++  query,
++  page,
++}: {
++  rows: ProductRow[];
++  query: string;
++  page: number;
++}) {
+   return (
+     <div className="overflow-x-auto rounded-2xl bg-white">
+       <table className="w-full min-w-[960px] border-collapse">
+@@ -73,7 +82,7 @@ export function ProductsTable({ rows, query }: { rows: ProductRow[]; query: stri
+                   <span className="line-clamp-2">{p.brandName ?? "—"}</span>
+                 </td>
+                 <td className={TD}>{p.categoryLabel}</td>
+-                <td className={`${TD} whitespace-nowrap`}>{formatNaira(p.price).replace("Ngn", "NGN")}</td>
++                <td className={`${TD} whitespace-nowrap`}>{formatNgn(p.price)}</td>
+                 <td className={`${TD} ${p.stock === 0 ? "font-medium text-negative" : ""}`}>
+                   {p.stock === 0 ? "Out of stock" : p.stock}
+                 </td>
+@@ -86,7 +95,8 @@ export function ProductsTable({ rows, query }: { rows: ProductRow[]; query: stri
+                 </td>
+                 <td className="px-3 text-center">
+                   <Link
+-                    href={`/products/${p.id}/edit`}
++                    href={productsHref({ q: query, page, edit: p.id })}
++                    scroll={false}
+                     aria-label={`Edit ${p.name}`}
+                     className="inline-flex size-9 items-center justify-center rounded-lg text-[#1b1b1b] transition-colors hover:bg-blush hover:text-magenta-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-magenta-deep"
+                   >
+diff --git a/apps/admin/src/components/products/image-utils.ts b/apps/admin/src/components/products/image-utils.ts
+new file mode 100644
+index 0000000..5329ada
+--- /dev/null
++++ b/apps/admin/src/components/products/image-utils.ts
+@@ -0,0 +1,43 @@
++// Browser-side helpers for the product image uploader.
++
++const MAX_SIDE = 1600;
++const SHRINK_ABOVE_BYTES = 1.5 * 1024 * 1024;
++
++/**
++ * Downscales large PNG/JPEG photos to WebP before upload. Phone photos are
++ * often 4-5MB, and hosting platforms cap request bodies (Vercel: 4.5MB), so
++ * shrinking here keeps big files uploading reliably. GIFs are left alone.
++ * Falls back to the original file if anything goes wrong.
++ */
++export async function shrinkImage(file: File): Promise<File> {
++  if (file.type === "image/gif") return file;
++  try {
++    const bitmap = await createImageBitmap(file);
++    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
++    if (scale === 1 && file.size <= SHRINK_ABOVE_BYTES) {
++      bitmap.close();
++      return file;
++    }
++    const canvas = document.createElement("canvas");
++    canvas.width = Math.round(bitmap.width * scale);
++    canvas.height = Math.round(bitmap.height * scale);
++    const ctx = canvas.getContext("2d");
++    if (!ctx) {
++      bitmap.close();
++      return file;
++    }
++    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
++    bitmap.close();
++    const blob = await new Promise<Blob | null>((resolve) =>
++      canvas.toBlob(resolve, "image/webp", 0.85),
++    );
++    if (!blob || blob.size >= file.size) return file;
++    return new File([blob], "image.webp", { type: "image/webp" });
++  } catch {
++    return file;
++  }
++}
++
++export function isAllowedImageType(file: File): boolean {
++  return ["image/png", "image/jpeg", "image/gif"].includes(file.type);
++}
+diff --git a/apps/admin/src/components/products/ProductsPagination.tsx b/apps/admin/src/components/ui/ListPagination.tsx
+similarity index 66%
+rename from apps/admin/src/components/products/ProductsPagination.tsx
+rename to apps/admin/src/components/ui/ListPagination.tsx
+index 47cf3be..4770111 100644
+--- a/apps/admin/src/components/products/ProductsPagination.tsx
++++ b/apps/admin/src/components/ui/ListPagination.tsx
+@@ -1,40 +1,44 @@
+ import Link from "next/link";
+ 
+-function href(query: string, page: number) {
+-  const params = new URLSearchParams();
+-  if (query) params.set("q", query);
+-  if (page > 1) params.set("page", String(page));
+-  const qs = params.toString();
+-  return qs ? `/products?${qs}` : "/products";
+-}
+-
+ const BASE =
+   "inline-flex h-9 items-center justify-center rounded-lg bg-white px-5 text-[13px] text-[#1b1b1b] shadow-[0_1px_2px_rgba(0,0,0,0.04)]";
+ 
+-export function ProductsPagination({
++export function ListPagination({
++  basePath,
+   page,
+   pageCount,
+   pageSize,
+   total,
+   query,
++  noun,
+ }: {
++  basePath: string;
+   page: number;
+   pageCount: number;
+   pageSize: number;
+   total: number;
+   query: string;
++  /** Plural noun for the "Showing 1-8 of 20 products" line. */
++  noun: string;
+ }) {
++  const href = (target: number) => {
++    const params = new URLSearchParams();
++    if (query) params.set("q", query);
++    if (target > 1) params.set("page", String(target));
++    const qs = params.toString();
++    return qs ? `${basePath}?${qs}` : basePath;
++  };
+   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+   const to = Math.min(page * pageSize, total);
+ 
+   return (
+     <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+       <p className="text-[13px] text-[#52525b]">
+-        Showing {from}-{to} of {new Intl.NumberFormat("en-NG").format(total)} products
++        Showing {from}-{to} of {new Intl.NumberFormat("en-NG").format(total)} {noun}
+       </p>
+       <nav aria-label="Pagination" className="flex items-center gap-5">
+         {page > 1 ? (
+-          <Link href={href(query, page - 1)} className={`${BASE} hover:bg-blush`} rel="prev">
++          <Link href={href(page - 1)} className={`${BASE} hover:bg-blush`} rel="prev">
+             Previous
+           </Link>
+         ) : (
+@@ -43,7 +47,7 @@ export function ProductsPagination({
+           </span>
+         )}
+         {page < pageCount ? (
+-          <Link href={href(query, page + 1)} className={`${BASE} hover:bg-blush`} rel="next">
++          <Link href={href(page + 1)} className={`${BASE} hover:bg-blush`} rel="next">
+             Next
+           </Link>
+         ) : (
+diff --git a/apps/admin/src/components/products/ProductSearch.tsx b/apps/admin/src/components/ui/ListSearch.tsx
+similarity index 76%
+rename from apps/admin/src/components/products/ProductSearch.tsx
+rename to apps/admin/src/components/ui/ListSearch.tsx
+index f467095..a7b9f28 100644
+--- a/apps/admin/src/components/products/ProductSearch.tsx
++++ b/apps/admin/src/components/ui/ListSearch.tsx
+@@ -4,8 +4,18 @@ import { Search } from "lucide-react";
+ import { useRouter } from "next/navigation";
+ import { useEffect, useRef, useState } from "react";
+ 
+-/** Search box that updates ?q= (debounced) and resets to page 1. */
+-export function ProductSearch({ initialQuery }: { initialQuery: string }) {
++/** Search box for list pages: updates ?q= (debounced) and resets to page 1. */
++export function ListSearch({
++  basePath,
++  initialQuery,
++  placeholder,
++  label,
++}: {
++  basePath: string;
++  initialQuery: string;
++  placeholder: string;
++  label: string;
++}) {
+   const router = useRouter();
+   const [value, setValue] = useState(initialQuery);
+   const lastPushed = useRef(initialQuery);
+@@ -23,10 +33,10 @@ export function ProductSearch({ initialQuery }: { initialQuery: string }) {
+     if (next === lastPushed.current) return;
+     const timer = window.setTimeout(() => {
+       lastPushed.current = next;
+-      router.replace(next ? `/products?q=${encodeURIComponent(next)}` : "/products");
++      router.replace(next ? `${basePath}?q=${encodeURIComponent(next)}` : basePath);
+     }, 350);
+     return () => window.clearTimeout(timer);
+-  }, [value, router]);
++  }, [value, router, basePath]);
+ 
+   return (
+     <form
+@@ -39,8 +49,8 @@ export function ProductSearch({ initialQuery }: { initialQuery: string }) {
+         type="search"
+         value={value}
+         onChange={(e) => setValue(e.target.value)}
+-        placeholder="Search Product"
+-        aria-label="Search products"
++        placeholder={placeholder}
++        aria-label={label}
+         maxLength={100}
+         className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-[#1b1b1b] outline-none placeholder:text-[#b5b5b5]"
+       />
+diff --git a/apps/admin/src/components/ui/Modal.tsx b/apps/admin/src/components/ui/Modal.tsx
+new file mode 100644
+index 0000000..c39e538
+--- /dev/null
++++ b/apps/admin/src/components/ui/Modal.tsx
+@@ -0,0 +1,61 @@
++"use client";
++
++import { X } from "lucide-react";
++import { useRouter } from "next/navigation";
++import { useEffect, useRef, type ReactNode } from "react";
++
++/**
++ * Page-level modal driven by the URL (e.g. /products?modal=new): the server page
++ * decides whether to render it, closing navigates back to `closeHref`. Uses the
++ * native <dialog>, so Esc, focus trapping and the backdrop come for free.
++ */
++export function Modal({
++  title,
++  subtitle,
++  closeHref,
++  children,
++}: {
++  title: string;
++  subtitle?: string;
++  closeHref: string;
++  children: ReactNode;
++}) {
++  const router = useRouter();
++  const ref = useRef<HTMLDialogElement>(null);
++
++  useEffect(() => {
++    const dialog = ref.current;
++    if (dialog && !dialog.open) dialog.showModal();
++  }, []);
++
++  return (
++    <dialog
++      ref={ref}
++      aria-labelledby="modal-title"
++      onClose={() => router.replace(closeHref, { scroll: false })}
++      onClick={(e) => {
++        // A click on the dialog element itself (not its content) is a backdrop click.
++        if (e.target === ref.current) ref.current?.close();
++      }}
++      className="m-auto w-[min(96vw,980px)] max-h-[92dvh] overflow-hidden rounded-3xl border-0 bg-surface p-0 text-left text-[#1b1b1b] shadow-2xl backdrop:bg-black/35 open:flex open:flex-col"
++    >
++      <header className="flex shrink-0 items-start justify-between gap-4 bg-[#e4e8f4] px-6 py-7 sm:px-12 sm:py-9">
++        <div>
++          <h2 id="modal-title" className="text-[22px] font-semibold leading-8 sm:text-[24px]">
++            {title}
++          </h2>
++          {subtitle ? <p className="mt-1.5 text-[15px] sm:text-[16px]">{subtitle}</p> : null}
++        </div>
++        <button
++          type="button"
++          onClick={() => ref.current?.close()}
++          aria-label="Close"
++          className="-mr-2 inline-flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-magenta-deep"
++        >
++          <X size={26} strokeWidth={1.75} />
++        </button>
++      </header>
++      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
++    </dialog>
++  );
++}
+diff --git a/apps/admin/src/lib/format.ts b/apps/admin/src/lib/format.ts
+index adc5d63..1c3b29b 100644
+--- a/apps/admin/src/lib/format.ts
++++ b/apps/admin/src/lib/format.ts
+@@ -27,3 +27,22 @@ export function formatSignedPercent(pct: number): string {
+ export function formatPercent(pct: number): string {
+   return `${pct.toFixed(2)}%`;
+ }
++
++/** 18000 -> "NGN 18,000" (the Products / Orders tables use capitals). */
++export function formatNgn(amount: number): string {
++  return `NGN ${NGN_FORMAT.format(Math.round(amount))}`;
++}
++
++const LAGOS_DATE = new Intl.DateTimeFormat("en-GB", {
++  day: "2-digit",
++  month: "short",
++  year: "2-digit",
++  timeZone: "Africa/Lagos",
++});
++
++/** Date as the Orders table shows it: 29-Jun-26 (store time, Africa/Lagos). */
++export function formatOrderDate(value: Date | string): string {
++  const parts = LAGOS_DATE.formatToParts(new Date(value));
++  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
++  return `${get("day")}-${get("month")}-${get("year")}`;
++}
+diff --git a/apps/admin/src/lib/order-types.ts b/apps/admin/src/lib/order-types.ts
+new file mode 100644
+index 0000000..1a2fe16
+--- /dev/null
++++ b/apps/admin/src/lib/order-types.ts
+@@ -0,0 +1,57 @@
++import type { OrderStatusValue } from "./dashboard-types";
++
++export const ORDERS_PAGE_SIZE = 8;
++
++export type OrderRow = {
++  id: string;
++  orderNumber: string;
++  customerName: string;
++  email: string;
++  total: number;
++  createdAt: string;
++  /** Total units across the order's line items. */
++  itemCount: number;
++  status: OrderStatusValue;
++};
++
++export type OrdersPageData = {
++  rows: OrderRow[];
++  total: number;
++  page: number;
++  pageCount: number;
++  query: string;
++};
++
++export type OrderStats = {
++  /** Non-cancelled orders in the last 30 days. */
++  totalOrders: number;
++  /** Change vs the 30 days before that, or null when there's nothing to compare. */
++  totalOrdersChangePct: number | null;
++  /** Orders from the last 30 days that have been shipped or delivered. */
++  totalShipped: number;
++  /** Orders still waiting to ship (pending or being prepared), any age. */
++  pendingOrders: number;
++};
++
++export type PaymentMethodValue = "CARD" | "BANK_TRANSFER" | "PAY_ON_DELIVERY";
++
++export type OrderDetail = {
++  id: string;
++  orderNumber: string;
++  status: OrderStatusValue;
++  paymentMethod: PaymentMethodValue;
++  createdAt: string;
++  firstName: string;
++  lastName: string;
++  email: string;
++  phone: string;
++  address: string;
++  city: string;
++  state: string;
++  customerNote: string | null;
++  subtotal: number;
++  shippingFee: number;
++  discount: number;
++  total: number;
++  items: { id: string; name: string; image: string | null; quantity: number; priceEach: number }[];
++};
+diff --git a/apps/admin/src/lib/orders-url.ts b/apps/admin/src/lib/orders-url.ts
+new file mode 100644
+index 0000000..989dddf
+--- /dev/null
++++ b/apps/admin/src/lib/orders-url.ts
+@@ -0,0 +1,9 @@
++// Builds /orders URLs; the details modal is part of the URL (?view=<order id>).
++export function ordersHref(opts: { q?: string; page?: number; view?: string } = {}): string {
++  const params = new URLSearchParams();
++  if (opts.q) params.set("q", opts.q);
++  if (opts.page && opts.page > 1) params.set("page", String(opts.page));
++  if (opts.view) params.set("view", opts.view);
++  const qs = params.toString();
++  return qs ? `/orders?${qs}` : "/orders";
++}
+diff --git a/apps/admin/src/lib/orders.ts b/apps/admin/src/lib/orders.ts
+new file mode 100644
+index 0000000..cb4a11c
+--- /dev/null
++++ b/apps/admin/src/lib/orders.ts
+@@ -0,0 +1,172 @@
++import "server-only";
++import { prisma, withDbRetry } from "db";
++import type { OrderStatusValue } from "./dashboard-types";
++import {
++  ORDERS_PAGE_SIZE,
++  type OrderDetail,
++  type OrderRow,
++  type OrderStats,
++  type OrdersPageData,
++  type PaymentMethodValue,
++} from "./order-types";
++import { escapeLike } from "./search";
++
++const DAY_MS = 24 * 60 * 60 * 1000;
++
++type NumberLike = { toNumber(): number } | number | string;
++const toNumber = (v: NumberLike) =>
++  typeof v === "number" ? v : typeof v === "string" ? Number(v) : v.toNumber();
++
++export async function getOrderStats(nowMs: number = Date.now()): Promise<OrderStats> {
++  const now = new Date(nowMs);
++  const start = new Date(nowMs - 30 * DAY_MS);
++  const prevStart = new Date(nowMs - 60 * DAY_MS);
++
++  const [current, previous, shipped, pending] = await Promise.all([
++    withDbRetry(() =>
++      prisma.order.count({
++        where: { createdAt: { gte: start, lte: now }, status: { not: "CANCELLED" } },
++      }),
++    ),
++    withDbRetry(() =>
++      prisma.order.count({
++        where: { createdAt: { gte: prevStart, lt: start }, status: { not: "CANCELLED" } },
++      }),
++    ),
++    withDbRetry(() =>
++      prisma.order.count({
++        where: { createdAt: { gte: start, lte: now }, status: { in: ["SHIPPED", "DELIVERED"] } },
++      }),
++    ),
++    withDbRetry(() =>
++      prisma.order.count({ where: { status: { in: ["PENDING", "PREPARING"] } } }),
++    ),
++  ]);
++
++  return {
++    totalOrders: current,
++    totalOrdersChangePct: previous === 0 ? null : ((current - previous) / previous) * 100,
++    totalShipped: shipped,
++    pendingOrders: pending,
++  };
++}
++
++/**
++ * Every word typed must match the order number, email, or first/last name, so
++ * "precious chioma", "#AJ-1042" and "gmail" all work.
++ */
++function searchWhere(query: string) {
++  const tokens = query
++    .split(/\s+/)
++    .map((t) => t.replace(/^#/, ""))
++    .filter(Boolean)
++    .slice(0, 5)
++    .map(escapeLike);
++  if (tokens.length === 0) return {};
++  return {
++    AND: tokens.map((token) => ({
++      OR: [
++        { orderNumber: { contains: token, mode: "insensitive" as const } },
++        { email: { contains: token, mode: "insensitive" as const } },
++        { firstName: { contains: token, mode: "insensitive" as const } },
++        { lastName: { contains: token, mode: "insensitive" as const } },
++      ],
++    })),
++  };
++}
++
++export async function getOrdersPage(
++  query: string,
++  requestedPage: number,
++): Promise<OrdersPageData> {
++  const q = query.trim().slice(0, 100);
++  const where = searchWhere(q);
++
++  const total = await withDbRetry(() => prisma.order.count({ where }));
++  const pageCount = Math.max(1, Math.ceil(total / ORDERS_PAGE_SIZE));
++  const page = Math.min(Math.max(1, Math.floor(requestedPage) || 1), pageCount);
++
++  const orders = await withDbRetry(() =>
++    prisma.order.findMany({
++      where,
++      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
++      skip: (page - 1) * ORDERS_PAGE_SIZE,
++      take: ORDERS_PAGE_SIZE,
++      select: {
++        id: true,
++        orderNumber: true,
++        firstName: true,
++        lastName: true,
++        email: true,
++        total: true,
++        status: true,
++        createdAt: true,
++      },
++    }),
++  );
++
++  const counts = orders.length
++    ? await withDbRetry(() =>
++        prisma.orderItem.groupBy({
++          by: ["orderId"],
++          where: { orderId: { in: orders.map((o) => o.id) } },
++          _sum: { quantity: true },
++        }),
++      )
++    : [];
++  const itemsByOrder = new Map(counts.map((c) => [c.orderId, c._sum.quantity ?? 0]));
++
++  const rows: OrderRow[] = orders.map((o) => ({
++    id: o.id,
++    orderNumber: o.orderNumber,
++    customerName: `${o.firstName} ${o.lastName}`.trim(),
++    email: o.email,
++    total: toNumber(o.total),
++    createdAt: o.createdAt.toISOString(),
++    itemCount: itemsByOrder.get(o.id) ?? 0,
++    status: o.status as OrderStatusValue,
++  }));
++
++  return { rows, total, page, pageCount, query: q };
++}
++
++export async function getOrderDetail(id: string): Promise<OrderDetail | null> {
++  const o = await withDbRetry(() =>
++    prisma.order.findUnique({
++      where: { id },
++      include: {
++        items: {
++          orderBy: { id: "asc" },
++          include: { product: { select: { name: true, images: true } } },
++        },
++      },
++    }),
++  );
++  if (!o) return null;
++  return {
++    id: o.id,
++    orderNumber: o.orderNumber,
++    status: o.status as OrderStatusValue,
++    paymentMethod: o.paymentMethod as PaymentMethodValue,
++    createdAt: o.createdAt.toISOString(),
++    firstName: o.firstName,
++    lastName: o.lastName,
++    email: o.email,
++    phone: o.phone,
++    address: o.address,
++    city: o.city,
++    state: o.state,
++    customerNote: o.customerNote,
++    subtotal: toNumber(o.subtotal),
++    shippingFee: toNumber(o.shippingFee),
++    discount: toNumber(o.discount),
++    total: toNumber(o.total),
++    items: o.items.map((i) => ({
++      id: i.id,
++      name: i.product.name,
++      image: i.product.images[0] ?? null,
++      quantity: i.quantity,
++      priceEach: toNumber(i.priceEach),
++    })),
++  };
++}
+diff --git a/apps/admin/src/lib/product-types.ts b/apps/admin/src/lib/product-types.ts
+index 6d7acfc..fe830d1 100644
+--- a/apps/admin/src/lib/product-types.ts
++++ b/apps/admin/src/lib/product-types.ts
+@@ -1,11 +1,38 @@
+ // Types and constants shared by the Products list, form and API routes.
+ // No server-only imports here so client components can use it too.
+ 
++// Stored values match the storefront's filters; labels are what the admin sees.
+ export const GENDER_OPTIONS = ["Men", "Women", "Children", "Unisex"] as const;
+ export type GenderOption = (typeof GENDER_OPTIONS)[number];
++export const GENDER_LABELS: Record<GenderOption, string> = {
++  Men: "Male",
++  Women: "Female",
++  Children: "Children",
++  Unisex: "Unisex",
++};
++
++// Words chosen so each one lands in the matching dashboard "fragrance family".
++export const SCENT_OPTIONS = [
++  "Floral",
++  "Fruity",
++  "Citrus",
++  "Fresh",
++  "Aquatic",
++  "Woody",
++  "Oud",
++  "Oriental",
++  "Amber",
++  "Musk",
++  "Spicy",
++  "Vanilla",
++  "Gourmand",
++] as const;
++
++export const VOLUME_OPTIONS = [15, 25, 30, 50, 75, 100, 120, 125, 150, 200] as const;
+ 
+ export const PRODUCTS_PAGE_SIZE = 8;
+-export const MAX_PRODUCT_IMAGES = 8;
++export const MAX_PRODUCT_IMAGES = 3;
++export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+ 
+ export type ProductRow = {
+   id: string;
+@@ -42,6 +69,7 @@ export type ProductFormValues = {
+   price: string;
+   stock: string;
+   description: string;
++  additionalInfo: string;
+   images: string[];
+   isBestSeller: boolean;
+   isNewProduct: boolean;
+@@ -53,13 +81,14 @@ export const EMPTY_PRODUCT_FORM: ProductFormValues = {
+   collection: "",
+   gender: "",
+   scentProfile: "",
+-  volumeMl: "100",
++  volumeMl: "",
+   price: "",
+   stock: "0",
+   description: "",
+-  images: [""],
++  additionalInfo: "",
++  images: [],
+   isBestSeller: false,
+-  isNewProduct: true,
++  isNewProduct: false,
+ };
+ 
+ export type FieldErrors = Partial<Record<keyof ProductFormValues, string>>;
+diff --git a/apps/admin/src/lib/product-validation.ts b/apps/admin/src/lib/product-validation.ts
+index dea2bb0..e454f11 100644
+--- a/apps/admin/src/lib/product-validation.ts
++++ b/apps/admin/src/lib/product-validation.ts
+@@ -16,6 +16,7 @@ export type ProductInput = {
+   price: number;
+   stock: number;
+   description: string;
++  additionalInfo: string | null;
+   images: string[];
+   isBestSeller: boolean;
+   isNewProduct: boolean;
+@@ -50,7 +51,10 @@ export function slugify(value: string): string {
+     .slice(0, 80);
+ }
+ 
+-export function parseProductInput(body: unknown): ParseResult {
++export function parseProductInput(
++  body: unknown,
++  mode: "create" | "edit" = "create",
++): ParseResult {
+   const raw = (body ?? {}) as Record<string, unknown>;
+   const errors: FieldErrors = {};
+ 
+@@ -60,7 +64,8 @@ export function parseProductInput(body: unknown): ParseResult {
+   else if (!slugify(name)) errors.name = "Use letters or numbers in the name.";
+ 
+   const brand = text(raw.brand);
+-  if (brand.length > 80) errors.brand = "Keep the brand under 80 characters.";
++  if (!brand) errors.brand = "Enter the brand name.";
++  else if (brand.length > 80) errors.brand = "Keep the brand under 80 characters.";
+   else if (brand && !slugify(brand)) errors.brand = "Use letters or numbers in the brand.";
+ 
+   const collection = text(raw.collection);
+@@ -69,19 +74,22 @@ export function parseProductInput(body: unknown): ParseResult {
+     errors.collection = "Use letters or numbers in the collection.";
+ 
+   const gender = text(raw.gender);
+-  if (gender && !(GENDER_OPTIONS as readonly string[]).includes(gender)) {
++  if (!gender) errors.gender = "Choose a gender.";
++  else if (!(GENDER_OPTIONS as readonly string[]).includes(gender)) {
+     errors.gender = "Choose one of the listed options.";
+   }
+ 
+   const scentProfile = text(raw.scentProfile);
+-  if (scentProfile.length > 60) errors.scentProfile = "Keep this under 60 characters.";
++  if (!scentProfile) errors.scentProfile = "Choose a scent profile.";
++  else if (scentProfile.length > 60) errors.scentProfile = "Keep this under 60 characters.";
+ 
+   const volumeMl = Number(text(raw.volumeMl));
+   if (!Number.isInteger(volumeMl) || volumeMl < 1 || volumeMl > 5000) {
+-    errors.volumeMl = "Enter the size in ml (1–5000).";
++    errors.volumeMl = "Choose the bottle size.";
+   }
+ 
+-  const priceText = text(raw.price);
++  // Allow "18,000" as typed; anything else non-numeric still fails below.
++  const priceText = text(raw.price).replace(/,/g, "");
+   const price = Number(priceText);
+   if (!priceText || !Number.isFinite(price) || price <= 0 || price > 99_999_999) {
+     errors.price = "Enter a price greater than 0.";
+@@ -99,12 +107,19 @@ export function parseProductInput(body: unknown): ParseResult {
+   if (!description) errors.description = "Add a short description.";
+   else if (description.length > 5000) errors.description = "Keep the description under 5000 characters.";
+ 
++  // Required when adding; older products have none, so editing them may leave it empty.
++  const additionalInfo = text(raw.additionalInfo);
++  if (!additionalInfo && mode === "create") errors.additionalInfo = "Add the additional information.";
++  else if (additionalInfo.length > 5000) errors.additionalInfo = "Keep this under 5000 characters.";
++
+   const rawImages = Array.isArray(raw.images) ? raw.images : [];
+   const images = rawImages.map(text).filter(Boolean);
+-  if (images.length > MAX_PRODUCT_IMAGES) {
++  if (images.length === 0) {
++    errors.images = "Upload at least one product image.";
++  } else if (images.length > MAX_PRODUCT_IMAGES) {
+     errors.images = `Add at most ${MAX_PRODUCT_IMAGES} images.`;
+   } else if (images.some((url) => !isImageUrl(url))) {
+-    errors.images = "Each image must be a full link starting with https://";
++    errors.images = "Each image must be an uploaded file or a link starting with https://";
+   } else if (new Set(images).size !== images.length) {
+     errors.images = "The same image is listed twice.";
+   }
+@@ -123,6 +138,7 @@ export function parseProductInput(body: unknown): ParseResult {
+       price: Math.round(price * 100) / 100,
+       stock,
+       description,
++      additionalInfo: additionalInfo || null,
+       images,
+       isBestSeller: raw.isBestSeller === true,
+       isNewProduct: raw.isNewProduct === true,
+diff --git a/apps/admin/src/lib/products-url.ts b/apps/admin/src/lib/products-url.ts
+new file mode 100644
+index 0000000..5d76000
+--- /dev/null
++++ b/apps/admin/src/lib/products-url.ts
+@@ -0,0 +1,17 @@
++// Builds /products URLs. The Add/Edit modal is part of the URL (?modal=new or
++// ?edit=<id>) so it survives refresh, works with the back button, and closing
++// it returns to the same search/page.
++export function productsHref(opts: {
++  q?: string;
++  page?: number;
++  modal?: "new";
++  edit?: string;
++} = {}): string {
++  const params = new URLSearchParams();
++  if (opts.q) params.set("q", opts.q);
++  if (opts.page && opts.page > 1) params.set("page", String(opts.page));
++  if (opts.modal) params.set("modal", opts.modal);
++  if (opts.edit) params.set("edit", opts.edit);
++  const qs = params.toString();
++  return qs ? `/products?${qs}` : "/products";
++}
+diff --git a/apps/admin/src/lib/products.ts b/apps/admin/src/lib/products.ts
+index bcca4bc..52bf434 100644
+--- a/apps/admin/src/lib/products.ts
++++ b/apps/admin/src/lib/products.ts
+@@ -1,6 +1,7 @@
+ import "server-only";
+ import { prisma, withDbRetry } from "db";
+ import { normalizeGender } from "./dashboard-categories";
++import { escapeLike } from "./search";
+ import { slugify, type ProductInput } from "./product-validation";
+ import {
+   PRODUCTS_PAGE_SIZE,
+@@ -24,8 +25,7 @@ export async function getProductsPage(
+   requestedPage: number,
+ ): Promise<ProductsPageData> {
+   const q = query.trim().slice(0, 100);
+-  // `contains` compiles to ILIKE, so %, _ and \ would act as wildcards.
+-  const needle = q.replace(/[\\%_]/g, "\\$&");
++  const needle = escapeLike(q);
+   const where = q
+     ? {
+         OR: [
+@@ -124,6 +124,7 @@ export async function getProductForForm(
+       price: String(toNumber(p.price)),
+       stock: String(p.stock),
+       description: p.description,
++      additionalInfo: p.additionalInfo ?? "",
+       images: p.images.length ? p.images : [""],
+       isBestSeller: p.isBestSeller,
+       isNewProduct: p.isNewProduct,
+@@ -164,6 +165,7 @@ function productData(input: ProductInput, brandId: string | null, categoryId: st
+   return {
+     name: input.name,
+     description: input.description,
++    additionalInfo: input.additionalInfo,
+     price: input.price.toFixed(2),
+     volumeMl: input.volumeMl,
+     stock: input.stock,
+diff --git a/apps/admin/src/lib/search.ts b/apps/admin/src/lib/search.ts
+new file mode 100644
+index 0000000..ff43c15
+--- /dev/null
++++ b/apps/admin/src/lib/search.ts
+@@ -0,0 +1,4 @@
++/** `contains` compiles to ILIKE, so %, _ and \ in user input would act as wildcards. */
++export function escapeLike(value: string): string {
++  return value.replace(/[\\%_]/g, "\\$&");
++}
+diff --git a/apps/admin/src/lib/uploads.ts b/apps/admin/src/lib/uploads.ts
+new file mode 100644
+index 0000000..d693654
+--- /dev/null
++++ b/apps/admin/src/lib/uploads.ts
+@@ -0,0 +1,137 @@
++import "server-only";
++import { randomUUID } from "node:crypto";
++import sharp from "sharp";
++import { MAX_UPLOAD_BYTES } from "./product-types";
++
++export class UploadError extends Error {
++  constructor(
++    message: string,
++    readonly status: number,
++  ) {
++    super(message);
++  }
++}
++
++// webp is accepted because the browser shrinks big PNG/JPEGs to WebP before upload.
++export type ImageKind = "png" | "jpeg" | "gif" | "webp";
++
++/** Identify the image from its first bytes — the filename/MIME type is user-controlled. */
++export function sniffImage(buf: Buffer): ImageKind | null {
++  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
++    return "png";
++  }
++  if (buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") {
++    return "webp";
++  }
++  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpeg";
++  if (buf.length >= 6) {
++    const head = buf.subarray(0, 6).toString("ascii");
++    if (head === "GIF87a" || head === "GIF89a") return "gif";
++  }
++  return null;
++}
++
++export type PreparedImage = { body: Buffer; contentType: string; ext: string };
++
++/**
++ * PNG/JPEG/WebP are auto-rotated, capped at 1600px on the longest side and saved as
++ * WebP (much smaller, same look). GIFs are kept as uploaded so animation survives.
++ */
++export async function prepareImage(buf: Buffer, kind: ImageKind): Promise<PreparedImage> {
++  if (kind === "gif") return { body: buf, contentType: "image/gif", ext: "gif" };
++  try {
++    const body = await sharp(buf, { failOn: "error" })
++      .rotate()
++      .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
++      .webp({ quality: 82 })
++      .toBuffer();
++    return { body, contentType: "image/webp", ext: "webp" };
++  } catch {
++    throw new UploadError("That image couldn't be read. Try a different file.", 422);
++  }
++}
++
++function storageConfig() {
++  const rawUrl = process.env.SUPABASE_URL?.trim();
++  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
++  if (!rawUrl || !key) {
++    throw new UploadError(
++      "Image uploads aren't set up yet. Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to the admin app's environment.",
++      503,
++    );
++  }
++  let base: URL;
++  try {
++    base = new URL(rawUrl);
++  } catch {
++    throw new UploadError("SUPABASE_URL isn't a valid URL.", 503);
++  }
++  return {
++    base: base.origin,
++    key,
++    bucket: process.env.SUPABASE_PRODUCT_BUCKET?.trim() || "product-images",
++  };
++}
++
++async function createBucket(cfg: ReturnType<typeof storageConfig>) {
++  const res = await fetch(`${cfg.base}/storage/v1/bucket`, {
++    method: "POST",
++    headers: {
++      authorization: `Bearer ${cfg.key}`,
++      apikey: cfg.key,
++      "content-type": "application/json",
++    },
++    body: JSON.stringify({
++      id: cfg.bucket,
++      name: cfg.bucket,
++      public: true,
++      file_size_limit: MAX_UPLOAD_BYTES,
++      allowed_mime_types: ["image/webp", "image/png", "image/jpeg", "image/gif"],
++    }),
++  });
++  // 409 = someone created it between our attempts; fine.
++  if (!res.ok && res.status !== 409) {
++    const text = await res.text().catch(() => "");
++    if (!/already exists/i.test(text)) {
++      throw new UploadError("Couldn't prepare the image storage bucket.", 502);
++    }
++  }
++}
++
++/** Uploads to Supabase Storage (public bucket) and returns the image's public URL. */
++export async function storeImage(image: PreparedImage): Promise<string> {
++  const cfg = storageConfig();
++  const month = new Date().toISOString().slice(0, 7);
++  const path = `products/${month}/${randomUUID()}.${image.ext}`;
++  const endpoint = `${cfg.base}/storage/v1/object/${cfg.bucket}/${path}`;
++
++  const send = () =>
++    fetch(endpoint, {
++      method: "POST",
++      headers: {
++        authorization: `Bearer ${cfg.key}`,
++        apikey: cfg.key,
++        "content-type": image.contentType,
++        "cache-control": "max-age=31536000",
++        "x-upsert": "false",
++      },
++      body: new Uint8Array(image.body),
++    });
++
++  let res = await send();
++  if (!res.ok) {
++    const text = await res.text().catch(() => "");
++    if (/bucket not found/i.test(text)) {
++      await createBucket(cfg);
++      res = await send();
++    } else {
++      console.error("Storage upload failed", res.status, text.slice(0, 300));
++      throw new UploadError("Couldn't save the image. Try again.", 502);
++    }
++  }
++  if (!res.ok) {
++    console.error("Storage upload failed after bucket create", res.status);
++    throw new UploadError("Couldn't save the image. Try again.", 502);
++  }
++  return `${cfg.base}/storage/v1/object/public/${cfg.bucket}/${path}`;
++}
+diff --git a/apps/storefront/src/app/(shop)/product/[slug]/page.tsx b/apps/storefront/src/app/(shop)/product/[slug]/page.tsx
+index b89a159..f319dea 100644
+--- a/apps/storefront/src/app/(shop)/product/[slug]/page.tsx
++++ b/apps/storefront/src/app/(shop)/product/[slug]/page.tsx
+@@ -20,7 +20,18 @@ type PageProps = {
+ // points from it as a reasonable stand-in for the curated feature list in
+ // the design — replace with real per-product highlights once that field
+ // exists.
++// One point per line (bullets like "•" or "-" are stripped), as typed in the
++// admin's product form.
++function bulletLines(text: string): string[] {
++  return text
++    .split(/\r?\n/)
++    .map((line) => line.replace(/^\s*[•*\-–]\s*/, "").trim())
++    .filter(Boolean);
++}
++
+ function highlightsFrom(description: string): string[] {
++  const lines = bulletLines(description);
++  if (lines.length > 1) return lines.slice(0, 3);
+   return description
+     .split(/(?<=[.!?])\s+/)
+     .map((s) => s.trim())
+@@ -83,6 +94,7 @@ export default async function ProductPage({ params }: PageProps) {
+   );
+ 
+   const highlights = highlightsFrom(product.description);
++  const extraInfo = product.additionalInfo ? bulletLines(product.additionalInfo) : [];
+ 
+   const reviewItems = product.reviews.map((r) => ({
+     id: r.id,
+@@ -255,29 +267,40 @@ export default async function ProductPage({ params }: PageProps) {
+           <h2 className="font-display text-2xl text-aubergine mb-6">
+             Additional Information
+           </h2>
+-          <ul className="bg-white rounded-xl border border-aubergine/10 shadow-sm p-8 space-y-5 text-base text-charcoal/80">
+-            <li className="flex items-start gap-3">
+-              <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
+-              Bottle Size: {product.volumeMl}ml ({(product.volumeMl / 29.57).toFixed(1)} oz)
+-            </li>
+-            {/*
+-              The three items below aren't backed by real per-product data
+-              yet (no weight/material/look fields on Product) — generic
+-              copy as a placeholder until those exist.
+-            */}
+-            <li className="flex items-start gap-3">
+-              <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
+-              Estimated Weight (with packaging): ~1kg
+-            </li>
+-            <li className="flex items-start gap-3">
+-              <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
+-              Material: Thick glass bottle
+-            </li>
+-            <li className="flex items-start gap-3">
+-              <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
+-              Look: Feminine, classy, eye-catching
+-            </li>
+-          </ul>
++          {extraInfo.length > 0 ? (
++            <ul className="bg-white rounded-xl border border-aubergine/10 shadow-sm p-8 space-y-5 text-base text-charcoal/80">
++              {extraInfo.map((line, i) => (
++                <li key={i} className="flex items-start gap-3">
++                  <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
++                  {line}
++                </li>
++              ))}
++            </ul>
++          ) : (
++            <ul className="bg-white rounded-xl border border-aubergine/10 shadow-sm p-8 space-y-5 text-base text-charcoal/80">
++              <li className="flex items-start gap-3">
++                <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
++                Bottle Size: {product.volumeMl}ml ({(product.volumeMl / 29.57).toFixed(1)} oz)
++              </li>
++              {/*
++                The three items below aren't backed by real per-product data
++                yet (no weight/material/look fields on Product) — generic
++                copy as a placeholder until those exist.
++              */}
++              <li className="flex items-start gap-3">
++                <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
++                Estimated Weight (with packaging): ~1kg
++              </li>
++              <li className="flex items-start gap-3">
++                <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
++                Material: Thick glass bottle
++              </li>
++              <li className="flex items-start gap-3">
++                <span className="w-1.5 h-1.5 rounded-full bg-aubergine mt-2.5 shrink-0" />
++                Look: Feminine, classy, eye-catching
++              </li>
++            </ul>
++          )}
+         </div>
+       </div>
+ 
+diff --git a/packages/db/prisma/migrations/20261029000000_product_additional_info/migration.sql b/packages/db/prisma/migrations/20261029000000_product_additional_info/migration.sql
+new file mode 100644
+index 0000000..7683d81
+--- /dev/null
++++ b/packages/db/prisma/migrations/20261029000000_product_additional_info/migration.sql
+@@ -0,0 +1,2 @@
++-- AlterTable
++ALTER TABLE "products" ADD COLUMN     "additionalInfo" TEXT;
+diff --git a/packages/db/prisma/schema.prisma b/packages/db/prisma/schema.prisma
+index 097c4d0..f4893e3 100644
+--- a/packages/db/prisma/schema.prisma
++++ b/packages/db/prisma/schema.prisma
+@@ -108,6 +108,7 @@ model Product {
+   name          String
+   slug          String   @unique
+   description   String
++  additionalInfo String?
+   price         Decimal  @db.Decimal(10, 2)
+   volumeMl      Int
+   stock         Int      @default(0)
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 0c67a95..ce710b2 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -38,6 +38,9 @@ importers:
+       server-only:
+         specifier: ^0.0.1
+         version: 0.0.1
++      sharp:
++        specifier: 0.35.4
++        version: 0.35.4(@types/node@20.19.43)
+     devDependencies:
+       '@tailwindcss/postcss':
+         specifier: ^4
+@@ -3169,8 +3172,7 @@ snapshots:
+ 
+   '@humanwhocodes/retry@0.4.3': {}
+ 
+-  '@img/colour@1.1.0':
+-    optional: true
++  '@img/colour@1.1.0': {}
+ 
+   '@img/sharp-darwin-arm64@0.35.4':
+     optionalDependencies:
+@@ -5550,7 +5552,6 @@ snapshots:
+       '@img/sharp-win32-ia32': 0.35.4
+       '@img/sharp-win32-x64': 0.35.4
+       '@types/node': 20.19.43
+-    optional: true
+ 
+   shebang-command@2.0.0:
+     dependencies:

@@ -3,6 +3,7 @@ import { prisma, withDbRetry } from "db";
 import type { OrderStatusValue } from "./dashboard-types";
 import {
   ORDERS_PAGE_SIZE,
+  allowedStatusChanges,
   type OrderDetail,
   type OrderRow,
   type OrderStats,
@@ -169,4 +170,48 @@ export async function getOrderDetail(id: string): Promise<OrderDetail | null> {
       priceEach: toNumber(i.priceEach),
     })),
   };
+}
+
+export type UpdateStatusResult =
+  | { ok: true; status: OrderStatusValue; restocked: boolean }
+  | { ok: false; reason: "not_found" | "not_allowed" | "changed" };
+
+/**
+ * Moves an order to a new status. Cancelling also returns every line item's
+ * quantity to stock, in the same transaction, so stock can't drift. The
+ * status write is guarded on the status we read, so two admins clicking at
+ * once can't restock the same order twice.
+ */
+export async function updateOrderStatus(
+  id: string,
+  next: OrderStatusValue,
+): Promise<UpdateStatusResult> {
+  return prisma.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({
+      where: { id },
+      select: { status: true, items: { select: { productId: true, quantity: true } } },
+    });
+    if (!order) return { ok: false, reason: "not_found" } as const;
+
+    const current = order.status as OrderStatusValue;
+    if (!allowedStatusChanges(current).includes(next)) {
+      return { ok: false, reason: "not_allowed" } as const;
+    }
+
+    const moved = await tx.order.updateMany({
+      where: { id, status: current },
+      data: { status: next },
+    });
+    if (moved.count === 0) return { ok: false, reason: "changed" } as const;
+
+    if (next === "CANCELLED") {
+      for (const item of order.items) {
+        await tx.product.update({
+          where: { id: item.productId },
+          data: { stock: { increment: item.quantity } },
+        });
+      }
+    }
+    return { ok: true, status: next, restocked: next === "CANCELLED" } as const;
+  });
 }

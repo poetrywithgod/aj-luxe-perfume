@@ -12,11 +12,16 @@ import { useEffect, useRef, type ReactNode } from "react";
 export function Modal({
   title,
   subtitle,
+  subtitleMono = false,
+  size = "lg",
   closeHref,
   children,
 }: {
   title: string;
   subtitle?: string;
+  /** Set the subtitle in a monospace face (used for order numbers). */
+  subtitleMono?: boolean;
+  size?: "md" | "lg";
   closeHref: string;
   children: ReactNode;
 }) {
@@ -37,14 +42,20 @@ export function Modal({
         // A click on the dialog element itself (not its content) is a backdrop click.
         if (e.target === ref.current) ref.current?.close();
       }}
-      className="m-auto w-[min(96vw,980px)] max-h-[92dvh] overflow-hidden rounded-3xl border-0 bg-surface p-0 text-left text-[#1b1b1b] shadow-2xl backdrop:bg-black/35 open:flex open:flex-col"
+      className={`m-auto ${size === "md" ? "w-[min(96vw,774px)]" : "w-[min(96vw,980px)]"} max-h-[92dvh] overflow-hidden rounded-3xl border-0 bg-surface p-0 text-left text-[#1b1b1b] shadow-2xl backdrop:bg-black/35 open:flex open:flex-col`}
     >
       <header className="flex shrink-0 items-start justify-between gap-4 bg-[#e4e8f4] px-6 py-7 sm:px-12 sm:py-9">
         <div>
           <h2 id="modal-title" className="text-[22px] font-semibold leading-8 sm:text-[24px]">
             {title}
           </h2>
-          {subtitle ? <p className="mt-1.5 text-[15px] sm:text-[16px]">{subtitle}</p> : null}
+          {subtitle ? (
+            <p
+              className={`mt-1.5 text-[15px] sm:text-[20px] ${subtitleMono ? "font-mono tracking-wide" : ""}`}
+            >
+              {subtitle}
+            </p>
+          ) : null}
         </div>
         <button
           type="button"

@@ -55,3 +55,27 @@ export type OrderDetail = {
   total: number;
   items: { id: string; name: string; image: string | null; quantity: number; priceEach: number }[];
 };
+
+export const ORDER_STATUS_LABELS: Record<OrderStatusValue, string> = {
+  PENDING: "Pending",
+  PREPARING: "Preparing",
+  SHIPPED: "Shipped",
+  DELIVERED: "Delivered",
+  CANCELLED: "Cancelled",
+};
+
+const ALL_STATUSES: OrderStatusValue[] = ["PENDING", "PREPARING", "SHIPPED", "DELIVERED", "CANCELLED"];
+
+export function isOrderStatus(value: unknown): value is OrderStatusValue {
+  return typeof value === "string" && (ALL_STATUSES as string[]).includes(value);
+}
+
+/**
+ * Which statuses an order may move to from `current`. Cancelled is final (the
+ * stock has already gone back on the shelf), and a delivered order can't be
+ * cancelled; everything else can be corrected in either direction.
+ */
+export function allowedStatusChanges(current: OrderStatusValue): OrderStatusValue[] {
+  if (current === "CANCELLED") return [];
+  return ALL_STATUSES.filter((s) => s !== current && !(current === "DELIVERED" && s === "CANCELLED"));
+}

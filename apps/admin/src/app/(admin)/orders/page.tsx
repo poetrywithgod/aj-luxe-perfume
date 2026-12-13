@@ -41,11 +41,13 @@ export default async function OrdersPage({ searchParams }: { searchParams: Searc
     modal = (
       <Modal
         key={order.id}
-        title={`Order #${order.orderNumber}`}
-        subtitle="Order details"
+        title="Order Details"
+        subtitle={`#${order.orderNumber}`}
+        subtitleMono
+        size="md"
         closeHref={closeHref}
       >
-        <OrderDetails order={order} />
+        <OrderDetails order={order} closeHref={closeHref} />
       </Modal>
     );
   }
