@@ -18,7 +18,7 @@ import type {
 
 // Africa/Lagos is UTC+1 all year (no daylight saving), so a fixed offset is
 // enough to bucket orders into the store's local days and months.
-const LAGOS_OFFSET_MS = 60 * 60 * 1000;
+export const LAGOS_OFFSET_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TREND_MONTHS = 6;
 const RECENT_ORDERS_LIMIT = 4;
@@ -26,7 +26,7 @@ const TOP_PRODUCTS_LIMIT = 5;
 
 type NumberLike = { toNumber(): number } | number | string | null | undefined;
 
-function toNumber(value: NumberLike): number {
+export function toNumber(value: NumberLike): number {
   if (value == null) return 0;
   if (typeof value === "number") return value;
   if (typeof value === "string") return Number(value);
@@ -75,7 +75,7 @@ export function getRangeWindow(range: DashboardRange, nowMs: number): RangeWindo
   };
 }
 
-function percentChange(current: number, previous: number): number | null {
+export function percentChange(current: number, previous: number): number | null {
   if (previous === 0) return null;
   return ((current - previous) / previous) * 100;
 }
@@ -121,7 +121,7 @@ function buildMonthBuckets(nowMs: number): {
   };
 }
 
-function toBreakdown(totals: Map<string, number>): BreakdownSlice[] {
+export function toBreakdown(totals: Map<string, number>): BreakdownSlice[] {
   return [...totals.entries()]
     .filter(([, value]) => value > 0)
     .map(([key, value]) => ({ key, value }))

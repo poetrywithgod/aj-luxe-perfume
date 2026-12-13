@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { MonthlyPoint } from "@/lib/dashboard-types";
 import { formatCompact, formatNaira } from "@/lib/format";
 import { ChartCard, ChartLegend, LegendSwatch } from "./ChartCard";
@@ -16,7 +16,14 @@ const MARGIN_RIGHT = 26;
 
 const GREEN = "#5ecb94";
 
-export function RevenueTrendChart({ data }: { data: MonthlyPoint[] }) {
+export function RevenueTrendChart({
+  data,
+  action,
+}: {
+  data: MonthlyPoint[];
+  /** Optional control for the card's title row (the Analytics page puts its year picker here). */
+  action?: ReactNode;
+}) {
   const [ref, width] = useElementWidth<HTMLDivElement>(483);
   const [active, setActive] = useState<number | null>(null);
 
@@ -34,12 +41,12 @@ export function RevenueTrendChart({ data }: { data: MonthlyPoint[] }) {
   const yearLabel = firstYear === lastYear ? `${firstYear}` : `${firstYear} – ${lastYear}`;
 
   const activePoint = active == null ? null : data[active];
-  const ariaLabel = `Revenue from delivered orders for the last ${data.length} months. ${data
+  const ariaLabel = `Revenue from delivered orders by month. ${data
     .map((d) => `${d.fullLabel}: ${formatNaira(d.revenue)}`)
     .join("; ")}.`;
 
   return (
-    <ChartCard title="Revenue Trend">
+    <ChartCard title="Revenue Trend" action={action}>
       <div ref={ref} className="relative mt-[11px] overflow-hidden">
         <svg
           width={width}

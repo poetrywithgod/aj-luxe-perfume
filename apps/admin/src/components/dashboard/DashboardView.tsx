@@ -21,8 +21,8 @@ const GENDER_STYLE: Record<string, { callout: string; legend: string; color: str
   Unspecified: { callout: "Unspecified", legend: "Unspecified", color: "#b8b2bd" },
 };
 
-const GENDER_LEGEND_ORDER = ["Male", "Female", "Unisex", "Children", "Unspecified"] as const;
-const FAMILY_LEGEND_ORDER = [
+export const GENDER_LEGEND_ORDER = ["Male", "Female", "Unisex", "Children", "Unspecified"] as const;
+export const FAMILY_LEGEND_ORDER = [
   "Floral",
   "Oud/Woody",
   "Oriental",
@@ -42,14 +42,14 @@ const FAMILY_COLOR: Record<string, string> = {
   Other: "#b8b2bd",
 };
 
-function genderSlices(breakdown: BreakdownSlice[]): PieSlice[] {
+export function genderSlices(breakdown: BreakdownSlice[]): PieSlice[] {
   return breakdown.map(({ key, value }) => {
     const style = GENDER_STYLE[key] ?? GENDER_STYLE.Unspecified;
     return { key, value, ...style };
   });
 }
 
-function familySlices(breakdown: BreakdownSlice[]): PieSlice[] {
+export function familySlices(breakdown: BreakdownSlice[]): PieSlice[] {
   return breakdown.map(({ key, value }) => ({
     key,
     value,

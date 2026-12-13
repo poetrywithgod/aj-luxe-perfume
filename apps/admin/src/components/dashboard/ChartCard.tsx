@@ -6,10 +6,13 @@ import type { ReactNode } from "react";
  */
 export function ChartCard({
   title,
+  action,
   children,
   className = "",
 }: {
   title: string;
+  /** Optional control shown at the right end of the title row (e.g. a year picker). */
+  action?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
@@ -18,9 +21,12 @@ export function ChartCard({
       className={`flex min-h-[380px] min-w-0 flex-col rounded-3xl border border-black/[0.04] bg-white ${className}`}
     >
       <div className="px-4 pt-[22px]">
-        <h2 className="px-[7px] text-[14px] font-medium text-[#1b1b1b] leading-5">
-          {title}
-        </h2>
+        <div className="flex min-h-5 items-center justify-between gap-3">
+          <h2 className="px-[7px] text-[14px] font-medium text-[#1b1b1b] leading-5">
+            {title}
+          </h2>
+          {action}
+        </div>
         <svg aria-hidden="true" className="mt-[9px] block h-2 w-full">
           <polyline
             points="0,4.5 124,4.5 134,0.5 4000,0.5"
