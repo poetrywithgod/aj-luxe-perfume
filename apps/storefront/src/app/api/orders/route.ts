@@ -72,6 +72,29 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid payment method" }, { status: 400 });
   }
 
+  // A blocked customer (set from the admin's Customer page) can't place new
+  // orders — matched by their signed-in account or, for guest checkout, by
+  // the email address they typed in.
+  const sessionCustomerId = await getSessionCustomerId();
+  const blocked = await withDbRetry(() =>
+    prisma.customer.findFirst({
+      where: {
+        status: "BLOCKED",
+        OR: [
+          { email: shipping.email.trim().toLowerCase() },
+          ...(sessionCustomerId ? [{ id: sessionCustomerId }] : []),
+        ],
+      },
+      select: { id: true },
+    }),
+  );
+  if (blocked) {
+    return NextResponse.json(
+      { error: "We can't process orders for this account. Please contact us for help." },
+      { status: 403 },
+    );
+  }
+
   // Re-look-up prices/stock server-side rather than trusting whatever the
   // client sent — the cart's client-held prices are just for display.
   const productIds = items.map((i) => i.productId);
@@ -114,7 +137,7 @@ export async function POST(request: Request) {
   const shippingFee = FLAT_SHIPPING_FEE;
   const total = subtotal + shippingFee;
 
-  const customerId = await getSessionCustomerId(); // null for guest checkout
+  const customerId = sessionCustomerId; // null for guest checkout
 
   let order: { id: string; orderNumber: string };
   try {

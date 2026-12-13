@@ -14,6 +14,7 @@ export function Modal({
   subtitle,
   subtitleMono = false,
   size = "lg",
+  headerless = false,
   closeHref,
   children,
 }: {
@@ -21,7 +22,9 @@ export function Modal({
   subtitle?: string;
   /** Set the subtitle in a monospace face (used for order numbers). */
   subtitleMono?: boolean;
-  size?: "md" | "lg";
+  size?: "sm" | "md" | "lg";
+  /** No title band or close icon; the content brings its own Close button. `title` becomes the accessible label. */
+  headerless?: boolean;
   closeHref: string;
   children: ReactNode;
 }) {
@@ -36,14 +39,16 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      aria-labelledby="modal-title"
+      aria-labelledby={headerless ? undefined : "modal-title"}
+      aria-label={headerless ? title : undefined}
       onClose={() => router.replace(closeHref, { scroll: false })}
       onClick={(e) => {
         // A click on the dialog element itself (not its content) is a backdrop click.
         if (e.target === ref.current) ref.current?.close();
       }}
-      className={`m-auto ${size === "md" ? "w-[min(96vw,774px)]" : "w-[min(96vw,980px)]"} max-h-[92dvh] overflow-hidden rounded-3xl border-0 bg-surface p-0 text-left text-[#1b1b1b] shadow-2xl backdrop:bg-black/35 open:flex open:flex-col`}
+      className={`m-auto ${size === "sm" ? "w-[min(96vw,612px)]" : size === "md" ? "w-[min(96vw,774px)]" : "w-[min(96vw,980px)]"} max-h-[92dvh] overflow-hidden rounded-3xl border-0 bg-surface p-0 text-left text-[#1b1b1b] shadow-2xl backdrop:bg-black/35 open:flex open:flex-col`}
     >
+      {headerless ? null : (
       <header className="flex shrink-0 items-start justify-between gap-4 bg-[#e4e8f4] px-6 py-7 sm:px-12 sm:py-9">
         <div>
           <h2 id="modal-title" className="text-[22px] font-semibold leading-8 sm:text-[24px]">
@@ -66,6 +71,7 @@ export function Modal({
           <X size={26} strokeWidth={1.75} />
         </button>
       </header>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
     </dialog>
   );

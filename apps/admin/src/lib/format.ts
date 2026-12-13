@@ -46,3 +46,17 @@ export function formatOrderDate(value: Date | string): string {
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   return `${get("day")}-${get("month")}-${get("year")}`;
 }
+
+const LAGOS_LONG_DATE = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  timeZone: "Africa/Lagos",
+});
+
+/** Date as the customer profile shows it: 29-Jun-2026 (store time, Africa/Lagos). */
+export function formatMemberSince(value: Date | string): string {
+  const parts = LAGOS_LONG_DATE.formatToParts(new Date(value));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("day")}-${get("month")}-${get("year")}`;
+}

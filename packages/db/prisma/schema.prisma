@@ -36,6 +36,8 @@ enum ReviewStatus {
 
 model Customer {
   id            String    @id @default(uuid())
+  // Human-friendly sequential number shown in the admin as #CU-001.
+  customerNumber Int      @unique @default(autoincrement())
   email         String    @unique
   passwordHash  String
   firstName     String
