@@ -44,3 +44,27 @@ export async function PATCH(
 
   return NextResponse.json(review);
 }
+
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const admin = await getCurrentAdmin();
+  if (!admin) {
+    return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  }
+
+  const { id } = await params;
+
+  // deleteMany so a review that is already gone is a clean 404, not a
+  // thrown error. Deleting also frees the customer to review that product
+  // again (one review per customer per product).
+  const { count } = await withDbRetry(() =>
+    prisma.review.deleteMany({ where: { id } }),
+  );
+  if (count === 0) {
+    return NextResponse.json({ error: "Review not found" }, { status: 404 });
+  }
+
+  return NextResponse.json({ ok: true });
+}

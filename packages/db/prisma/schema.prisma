@@ -214,6 +214,10 @@ model Conversation {
   guestName  String?
   guestEmail String?
 
+  // When an admin last opened this thread. Customer messages newer than
+  // this count as unread in the admin Inbox (null = never opened).
+  adminLastReadAt DateTime?
+
   messages   Message[]
 
   @@map("conversations")
