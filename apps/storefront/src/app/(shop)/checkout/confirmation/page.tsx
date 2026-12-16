@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { prisma, withDbRetry } from "db";
 import { OrderConfirmation, type ConfirmedOrder } from "@/components/checkout/OrderConfirmation";
+import { PaymentPending } from "@/components/checkout/PaymentPending";
+import { PAYMENT_HOLD_MINUTES, settleTransaction } from "@/lib/payments";
+import { verifyTransaction } from "@/lib/paystack";
 
 export const metadata: Metadata = {
   title: "Order Confirmed",
@@ -22,15 +25,34 @@ export default async function OrderConfirmationPage({
     notFound();
   }
 
-  const order = await withDbRetry(() =>
-    prisma.order.findUnique({
-      where: { id: orderId },
-      include: { items: { include: { product: true } } },
-    }),
-  );
+  const loadOrder = () =>
+    withDbRetry(() =>
+      prisma.order.findUnique({
+        where: { id: orderId },
+        include: { items: { include: { product: true } } },
+      }),
+    );
+
+  let order = await loadOrder();
 
   if (!order) {
     notFound();
+  }
+
+  // Back from Paystack (or just reloading while a payment is outstanding):
+  // ask Paystack directly rather than waiting for its webhook, so a paid
+  // order shows as confirmed straight away. If Paystack can't be reached,
+  // fall through — the webhook will still settle it.
+  if (order.status === "AWAITING_PAYMENT" && order.paystackRef) {
+    try {
+      const tx = await verifyTransaction(order.paystackRef);
+      if (tx.status === "success") {
+        await settleTransaction(tx);
+        order = (await loadOrder()) ?? order;
+      }
+    } catch (error) {
+      console.warn(`[confirmation] Couldn't check payment for order ${order.id}:`, error);
+    }
   }
 
   const confirmedOrder: ConfirmedOrder = {
@@ -47,6 +69,18 @@ export default async function OrderConfirmationPage({
       priceEach: item.priceEach.toNumber(),
     })),
   };
+
+  if (order.status === "AWAITING_PAYMENT") {
+    return (
+      <PaymentPending
+        orderId={order.id}
+        orderNumber={confirmedOrder.orderNumber}
+        total={confirmedOrder.total}
+        items={confirmedOrder.items}
+        holdMinutes={PAYMENT_HOLD_MINUTES}
+      />
+    );
+  }
 
   // No order-based recommendation logic exists yet — best sellers are a
   // reasonable stand-in, same as before.

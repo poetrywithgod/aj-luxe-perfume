@@ -26,6 +26,7 @@ function inputClass() {
 }
 
 const STATUS_LABEL: Record<string, string> = {
+  AWAITING_PAYMENT: "Awaiting Payment",
   PENDING: "Pending",
   PREPARING: "Preparing",
   SHIPPED: "Shipped",

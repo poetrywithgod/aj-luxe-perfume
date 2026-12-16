@@ -26,12 +26,12 @@ export async function getOrderStats(nowMs: number = Date.now()): Promise<OrderSt
   const [current, previous, shipped, pending] = await Promise.all([
     withDbRetry(() =>
       prisma.order.count({
-        where: { createdAt: { gte: start, lte: now }, status: { not: "CANCELLED" } },
+        where: { createdAt: { gte: start, lte: now }, status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] } },
       }),
     ),
     withDbRetry(() =>
       prisma.order.count({
-        where: { createdAt: { gte: prevStart, lt: start }, status: { not: "CANCELLED" } },
+        where: { createdAt: { gte: prevStart, lt: start }, status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] } },
       }),
     ),
     withDbRetry(() =>

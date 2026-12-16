@@ -4,7 +4,8 @@
     "DATABASE_URL",
     "DIRECT_URL",
     "SESSION_SECRET",
-    "ADMIN_SESSION_SECRET"
+    "ADMIN_SESSION_SECRET",
+    "PAYSTACK_SECRET_KEY"
   ],
   "tasks": {
     "build": {

@@ -8,6 +8,7 @@ const STATUS: Record<OrderStatusValue, { label: string; className: string }> = {
   SHIPPED: { label: "Shipped", className: "text-[#0a7cf2]" },
   DELIVERED: { label: "Delivered", className: "text-[#16a34a]" },
   CANCELLED: { label: "Cancelled", className: "text-negative" },
+  AWAITING_PAYMENT: { label: "Awaiting Payment", className: "text-[#8a6100]" },
 };
 
 // Three 118px columns then whatever is left for Status (as in the design).

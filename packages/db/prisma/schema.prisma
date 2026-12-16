@@ -13,6 +13,10 @@ enum OrderStatus {
   SHIPPED
   DELIVERED
   CANCELLED
+  // Card / bank-transfer orders sit here, with stock reserved, until
+  // Paystack confirms the payment (then PENDING) or the hold expires
+  // (then CANCELLED and the stock goes back).
+  AWAITING_PAYMENT
 }
 
 enum PaymentMethod {
@@ -153,6 +157,7 @@ model Order {
   customerNote    String?
 
   paystackRef     String?
+  paidAt          DateTime?
 
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
@@ -162,6 +167,7 @@ model Order {
 
   items           OrderItem[]
 
+  @@index([paystackRef])
   @@map("orders")
 }
 

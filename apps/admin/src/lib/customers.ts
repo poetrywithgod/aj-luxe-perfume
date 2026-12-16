@@ -27,7 +27,7 @@ async function summariseOrders(customerIds: string[]): Promise<Map<string, Order
   const groups = await withDbRetry(() =>
     prisma.order.groupBy({
       by: ["customerId"],
-      where: { customerId: { in: customerIds }, status: { not: "CANCELLED" } },
+      where: { customerId: { in: customerIds }, status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] } },
       _count: { _all: true },
       _sum: { total: true },
       _max: { createdAt: true },

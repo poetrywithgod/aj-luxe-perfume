@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma, withDbRetry } from "db";
 import type { PaymentMethod } from "db";
 import { getSessionCustomerId } from "@/lib/auth";
+import { expireUnpaidOrders } from "@/lib/payments";
 
 // Same flat placeholder used throughout the checkout UI — no real
 // shipping-rate calculation (by weight/location) exists yet.
@@ -70,6 +71,14 @@ export async function POST(request: Request) {
   }
   if (!isValidPaymentMethod(paymentMethod)) {
     return NextResponse.json({ error: "Invalid payment method" }, { status: 400 });
+  }
+
+  // Give back the stock held by card / bank-transfer orders nobody paid for,
+  // so it can be bought by this checkout. Never blocks an order if it fails.
+  try {
+    await expireUnpaidOrders();
+  } catch (error) {
+    console.warn("[orders] Couldn't expire unpaid orders:", error);
   }
 
   // A blocked customer (set from the admin's Customer page) can't place new
@@ -161,7 +170,10 @@ export async function POST(request: Request) {
         return tx.order.create({
           data: {
             orderNumber: generateOrderNumber(),
-            status: "PENDING",
+            // Card and bank transfer are paid through Paystack: the order
+            // (and its reserved stock) waits for the payment to be
+            // confirmed. Pay on delivery needs nothing further up front.
+            status: paymentMethod === "PAY_ON_DELIVERY" ? "PENDING" : "AWAITING_PAYMENT",
             paymentMethod,
             subtotal,
             shippingFee,
@@ -198,5 +210,8 @@ export async function POST(request: Request) {
     throw error;
   }
 
-  return NextResponse.json(order, { status: 201 });
+  return NextResponse.json(
+    { ...order, requiresPayment: paymentMethod !== "PAY_ON_DELIVERY" },
+    { status: 201 },
+  );
 }

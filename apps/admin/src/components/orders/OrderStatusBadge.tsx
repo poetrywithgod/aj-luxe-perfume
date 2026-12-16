@@ -6,6 +6,7 @@ const STATUS: Record<OrderStatusValue, { label: string; className: string }> = {
   SHIPPED: { label: "Shipped", className: "bg-[#e3f0fd] text-[#0a6bd6]" },
   DELIVERED: { label: "Delivered", className: "bg-[#e3f5e8] text-[#1a7a38]" },
   CANCELLED: { label: "Cancelled", className: "bg-[#fde8e8] text-negative" },
+  AWAITING_PAYMENT: { label: "Awaiting Payment", className: "bg-[#fdf0c4] text-[#8a6100]" },
 };
 
 export function OrderStatusBadge({ status }: { status: OrderStatusValue }) {

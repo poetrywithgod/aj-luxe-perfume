@@ -59,14 +59,14 @@ export async function getAnalyticsData(
     await Promise.all([
       withDbRetry(() =>
         prisma.order.aggregate({
-          where: { createdAt: inWindow, status: { not: "CANCELLED" } },
+          where: { createdAt: inWindow, status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] } },
           _sum: { total: true },
           _count: { _all: true },
         }),
       ),
       withDbRetry(() =>
         prisma.order.aggregate({
-          where: { createdAt: inPrevWindow, status: { not: "CANCELLED" } },
+          where: { createdAt: inPrevWindow, status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] } },
           _sum: { total: true },
           _count: { _all: true },
         }),
@@ -85,13 +85,13 @@ export async function getAnalyticsData(
       ),
       withDbRetry(() =>
         prisma.order.findMany({
-          where: { createdAt: { gte: yearStart, lt: yearEnd }, status: { not: "CANCELLED" } },
+          where: { createdAt: { gte: yearStart, lt: yearEnd }, status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] } },
           select: { createdAt: true, total: true, status: true },
         }),
       ),
       withDbRetry(() =>
         prisma.orderItem.findMany({
-          where: { order: { createdAt: inWindow, status: { not: "CANCELLED" } } },
+          where: { order: { createdAt: inWindow, status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] } } },
           select: {
             quantity: true,
             priceEach: true,

@@ -28,7 +28,8 @@ export type OrderStatusValue =
   | "PREPARING"
   | "SHIPPED"
   | "DELIVERED"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "AWAITING_PAYMENT";
 
 export type Kpi = {
   value: number;

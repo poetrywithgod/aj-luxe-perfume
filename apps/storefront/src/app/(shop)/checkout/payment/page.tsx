@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -9,7 +9,7 @@ import {
   Truck,
   Zap,
   ShieldCheck,
-  Mail,
+  Clock,
   ArrowRight,
   ChevronDown,
   Lock,
@@ -21,11 +21,8 @@ import { CheckoutStepper } from "@/components/checkout/CheckoutStepper";
 
 type Method = "card" | "bank-transfer";
 
-const CARD_FORM_ID = "card-details-form";
-
-function inputClass() {
-  return "w-full rounded-lg border border-aubergine/20 bg-white px-4 py-3 text-base outline-none focus:border-aubergine focus:ring-2 focus:ring-aubergine/10 transition placeholder:text-[#9CA3AF]";
-}
+// Matches PAYMENT_HOLD_MINUTES in lib/payments.ts (server-only, so not imported).
+const HOLD_MINUTES = 60;
 
 export default function PaymentMethodPage() {
   const router = useRouter();
@@ -35,6 +32,9 @@ export default function PaymentMethodPage() {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
+  // Set just before we clear the cart and leave for Paystack, so the
+  // "no shipping details, go back" guard below doesn't fight the redirect.
+  const leavingRef = useRef(false);
 
   // Same flat placeholder used on the checkout (shipping) page — no real
   // rate calculation exists yet.
@@ -46,15 +46,18 @@ export default function PaymentMethodPage() {
   // a stale bookmark, sessionStorage cleared) there's nothing valid to
   // submit an order with, so send the person back to fill them in.
   useEffect(() => {
-    if (hydrated && !shipping) {
+    if (hydrated && !shipping && !leavingRef.current) {
       router.replace("/checkout");
     }
   }, [hydrated, shipping, router]);
 
-  async function placeOrder(paymentMethod: "CARD" | "BANK_TRANSFER") {
+  async function startPayment(paymentMethod: "CARD" | "BANK_TRANSFER") {
     if (!shipping || items.length === 0) return;
     setPlacingOrder(true);
     setOrderError(null);
+
+    // 1. Create the order. It reserves the stock and waits for payment.
+    let orderId: string;
     try {
       const res = await fetch("/api/orders", {
         method: "POST",
@@ -74,34 +77,32 @@ export default function PaymentMethodPage() {
         setPlacingOrder(false);
         return;
       }
-      // Order record now exists for real — safe to clear both the cart
-      // and the in-progress shipping details before moving on.
-      clearShipping();
-      clearCart();
-      router.push(`/checkout/confirmation?order=${data.id}`);
+      orderId = data.id;
     } catch {
       setOrderError("Couldn't reach the server. Please try again.");
       setPlacingOrder(false);
+      return;
     }
-  }
 
-  function handleCardSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    // No payment gateway wired up yet — real card processing would go
-    // through Paystack's tokenized card charge here, server-side, before
-    // the order should be marked paid. Never handle raw card
-    // numbers/CVVs directly in production without PCI compliance in
-    // place. In the meantime this still creates a real (PENDING) Order
-    // record so the rest of the loop — Order History, admin Orders — has
-    // something real to work with.
-    void placeOrder("CARD");
-  }
+    // The order now exists and holds its stock, so the cart and the
+    // in-progress shipping details have done their job.
+    leavingRef.current = true;
+    clearShipping();
+    clearCart();
 
-  function handleBankTransferContinue() {
-    // Same placeholder situation as the card path above: no real
-    // Paystack transaction is created/redirected to yet, but a real
-    // Order record is.
-    void placeOrder("BANK_TRANSFER");
+    // 2. Send the customer to Paystack to pay. If that can't start, the
+    // confirmation page shows the order as unpaid with a "Pay now" button.
+    try {
+      const res = await fetch(`/api/orders/${orderId}/pay`, { method: "POST" });
+      const data = await res.json().catch(() => null);
+      if (res.ok && typeof data?.authorizationUrl === "string") {
+        window.location.assign(data.authorizationUrl);
+        return; // stay in the "redirecting" state until the page unloads
+      }
+    } catch {
+      // fall through to the confirmation page
+    }
+    router.push(`/checkout/confirmation?order=${orderId}`);
   }
 
   return (
@@ -206,150 +207,62 @@ export default function PaymentMethodPage() {
         </div>
       </div>
 
-      {method === "bank-transfer" ? (
-        <div className="bg-white rounded-xl border border-aubergine/10 shadow-sm p-6 sm:p-8 mb-8">
-          <div className="flex items-center justify-between flex-wrap gap-3 mb-2">
-            <h2 className="font-display text-xl text-aubergine">
-              Paystack Bank Transfer
-            </h2>
+      <div className="bg-white rounded-xl border border-aubergine/10 shadow-sm p-6 sm:p-8 mb-8">
+        <div className="flex items-center justify-between flex-wrap gap-3 mb-2">
+          <h2 className="font-display text-xl text-aubergine">
+            {method === "bank-transfer" ? "Paystack Bank Transfer" : "Pay with Card"}
+          </h2>
+          {method === "bank-transfer" && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-magenta-light/10 px-3 py-1 text-xs font-medium text-magenta-deep">
               <Zap size={12} />
               Usually under 60s
             </span>
-          </div>
-          <p className="text-sm text-charcoal-soft mb-6">
-            You will be redirected to Paystack to complete your bank transfer
-            securely.
-          </p>
-
-          <ul className="space-y-3 mb-6">
-            {[
-              { icon: Zap, text: "Instant payment confirmation" },
-              { icon: ShieldCheck, text: "Secure encryption for all transactions" },
-              { icon: Mail, text: "Quick order confirmation via email" },
-            ].map(({ icon: Icon, text }) => (
-              <li key={text} className="flex items-center gap-3">
-                <span className="w-7 h-7 rounded-md bg-aubergine/5 flex items-center justify-center shrink-0">
-                  <Icon size={16} className="text-aubergine" />
-                </span>
-                <span className="text-sm text-charcoal">{text}</span>
-              </li>
-            ))}
-          </ul>
-
-          {/*
-            No Paystack integration exists yet — this creates a real
-            (PENDING) Order record via /api/orders and moves on to the
-            confirmation page, but doesn't actually take a payment. Real
-            integration needs a server route to create the Paystack
-            transaction and only mark the order paid on its webhook.
-          */}
-          <button
-            type="button"
-            onClick={handleBankTransferContinue}
-            disabled={placingOrder || items.length === 0}
-            className="w-full flex items-center justify-center gap-2 rounded-lg bg-aubergine text-cream text-base font-medium py-4 hover:bg-aubergine-light transition-colors disabled:opacity-60"
-          >
-            {placingOrder ? "Placing Order..." : "Click Here to Continue"}
-            {!placingOrder && <ArrowRight size={16} />}
-          </button>
-          {orderError && (
-            <p className="text-sm text-red-500 bg-red-50 border border-red-200 rounded-lg px-4 py-3 mt-4">
-              {orderError}
-            </p>
           )}
         </div>
-      ) : (
-        <div className="bg-white rounded-xl border border-aubergine/10 shadow-sm p-6 sm:p-8 mb-8">
-          <h2 className="font-display text-xl text-aubergine mb-6">
-            Card Details
-          </h2>
-
-          {/*
-            Card fields submit through this form (id referenced by the
-            "Complete Order" button down in the shared action bar via its
-            `form` attribute) — no gateway wired up yet, see handleCardSubmit.
-          */}
-          <form id={CARD_FORM_ID} onSubmit={handleCardSubmit} className="space-y-6">
-            <div>
-              <label className="block text-sm font-medium text-charcoal mb-2">
-                Cardholder Name <span className="text-red-500">*</span>
-              </label>
-              <input
-                required
-                name="cardholderName"
-                placeholder="John Doe"
-                autoComplete="cc-name"
-                className={inputClass()}
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-charcoal mb-2">
-                Card Number <span className="text-red-500">*</span>
-              </label>
-              <input
-                required
-                name="cardNumber"
-                inputMode="numeric"
-                placeholder="0000 0000 0000 0000"
-                autoComplete="cc-number"
-                className={`${inputClass()} font-mono tracking-wider`}
-              />
-            </div>
-
-            <div className="grid sm:grid-cols-2 gap-6">
-              <div>
-                <label className="block text-sm font-medium text-charcoal mb-2">
-                  Expiry Date <span className="text-red-500">*</span>
-                </label>
-                <input
-                  required
-                  name="expiry"
-                  placeholder="MM/YY"
-                  autoComplete="cc-exp"
-                  className={`${inputClass()} font-mono`}
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-charcoal mb-2">
-                  CVV <span className="text-red-500">*</span>
-                </label>
-                <input
-                  required
-                  name="cvv"
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  placeholder="•••"
-                  autoComplete="cc-csc"
-                  className={`${inputClass()} font-mono`}
-                />
-              </div>
-            </div>
-
-            <label className="flex items-center gap-3 text-sm text-charcoal-soft">
-              <input
-                type="checkbox"
-                name="saveCard"
-                className="w-4 h-4 rounded border-gold accent-aubergine"
-              />
-              Save card for future purchases
-            </label>
-          </form>
-
-          <div className="flex items-center justify-center gap-2 border-t border-aubergine/10 mt-6 pt-4 text-xs text-charcoal-soft">
-            <Lock size={14} className="text-gold" />
-            Your payment is encrypted and secure
-          </div>
-        </div>
-      )}
-
-      {method === "card" && orderError && (
-        <p className="text-sm text-red-500 bg-red-50 border border-red-200 rounded-lg px-4 py-3 mb-6">
-          {orderError}
+        <p className="text-sm text-charcoal-soft mb-6">
+          {method === "bank-transfer"
+            ? "You will be redirected to Paystack to complete your bank transfer securely."
+            : "You will be redirected to Paystack to enter your card details securely. We never see or store your card number."}
         </p>
-      )}
+
+        <ul className="space-y-3 mb-6">
+          {[
+            { icon: Zap, text: "Instant payment confirmation" },
+            { icon: ShieldCheck, text: "Secure encryption for all transactions" },
+            { icon: Clock, text: `Your items are held for ${HOLD_MINUTES} minutes while you pay` },
+          ].map(({ icon: Icon, text }) => (
+            <li key={text} className="flex items-center gap-3">
+              <span className="w-7 h-7 rounded-md bg-aubergine/5 flex items-center justify-center shrink-0">
+                <Icon size={16} className="text-aubergine" />
+              </span>
+              <span className="text-sm text-charcoal">{text}</span>
+            </li>
+          ))}
+        </ul>
+
+        <button
+          type="button"
+          onClick={() => void startPayment(method === "card" ? "CARD" : "BANK_TRANSFER")}
+          disabled={placingOrder || items.length === 0}
+          className="w-full flex items-center justify-center gap-2 rounded-lg bg-aubergine text-cream text-base font-medium py-4 hover:bg-aubergine-light transition-colors disabled:opacity-60"
+        >
+          {placingOrder ? "Taking you to Paystack..." : `Pay ${formatNaira(total)}`}
+          {!placingOrder && <ArrowRight size={16} />}
+        </button>
+        {orderError && (
+          <p
+            role="alert"
+            className="text-sm text-red-500 bg-red-50 border border-red-200 rounded-lg px-4 py-3 mt-4"
+          >
+            {orderError}
+          </p>
+        )}
+
+        <div className="flex items-center justify-center gap-2 border-t border-aubergine/10 mt-6 pt-4 text-xs text-charcoal-soft">
+          <Lock size={14} className="text-gold" />
+          Your payment is encrypted and secure
+        </div>
+      </div>
 
       <div className="flex items-center justify-between border-t border-aubergine/10 pt-6 mb-6">
         <Link
@@ -358,16 +271,6 @@ export default function PaymentMethodPage() {
         >
           Back to Shipping
         </Link>
-        {method === "card" && (
-          <button
-            type="submit"
-            form={CARD_FORM_ID}
-            disabled={placingOrder}
-            className="rounded-lg bg-aubergine text-cream text-base font-medium px-8 py-3.5 shadow-lg shadow-aubergine/20 hover:bg-aubergine-light transition-colors disabled:opacity-60"
-          >
-            {placingOrder ? "Placing Order..." : "Complete Order"}
-          </button>
-        )}
       </div>
 
       <div className="bg-white rounded-xl border border-aubergine/10 shadow-sm overflow-hidden">

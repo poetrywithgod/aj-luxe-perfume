@@ -150,14 +150,14 @@ export async function getDashboardData(
   ] = await Promise.all([
     withDbRetry(() =>
       prisma.order.aggregate({
-        where: { createdAt: inWindow, status: { not: "CANCELLED" } },
+        where: { createdAt: inWindow, status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] } },
         _sum: { total: true },
         _count: { _all: true },
       }),
     ),
     withDbRetry(() =>
       prisma.order.aggregate({
-        where: { createdAt: inPrevWindow, status: { not: "CANCELLED" } },
+        where: { createdAt: inPrevWindow, status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] } },
         _sum: { total: true },
         _count: { _all: true },
       }),
@@ -175,7 +175,7 @@ export async function getDashboardData(
       prisma.order.findMany({
         where: {
           createdAt: { gte: new Date(months.startMs) },
-          status: { not: "CANCELLED" },
+          status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] },
         },
         select: { createdAt: true, total: true, status: true },
       }),
@@ -183,7 +183,7 @@ export async function getDashboardData(
     withDbRetry(() =>
       prisma.orderItem.findMany({
         where: {
-          order: { createdAt: inWindow, status: { not: "CANCELLED" } },
+          order: { createdAt: inWindow, status: { notIn: ["CANCELLED", "AWAITING_PAYMENT"] } },
         },
         select: {
           quantity: true,

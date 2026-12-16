@@ -62,8 +62,11 @@ export const ORDER_STATUS_LABELS: Record<OrderStatusValue, string> = {
   SHIPPED: "Shipped",
   DELIVERED: "Delivered",
   CANCELLED: "Cancelled",
+  AWAITING_PAYMENT: "Awaiting Payment",
 };
 
+// What an admin can set an order to. Awaiting Payment isn't one of them: only
+// Paystack confirming the payment moves an order out of it (or cancelling it).
 const ALL_STATUSES: OrderStatusValue[] = ["PENDING", "PREPARING", "SHIPPED", "DELIVERED", "CANCELLED"];
 
 export function isOrderStatus(value: unknown): value is OrderStatusValue {
@@ -73,9 +76,12 @@ export function isOrderStatus(value: unknown): value is OrderStatusValue {
 /**
  * Which statuses an order may move to from `current`. Cancelled is final (the
  * stock has already gone back on the shelf), and a delivered order can't be
- * cancelled; everything else can be corrected in either direction.
+ * cancelled; everything else can be corrected in either direction. An order
+ * still awaiting payment can only be cancelled — nothing should be prepared or
+ * shipped until the money is in.
  */
 export function allowedStatusChanges(current: OrderStatusValue): OrderStatusValue[] {
   if (current === "CANCELLED") return [];
+  if (current === "AWAITING_PAYMENT") return ["CANCELLED"];
   return ALL_STATUSES.filter((s) => s !== current && !(current === "DELIVERED" && s === "CANCELLED"));
 }
