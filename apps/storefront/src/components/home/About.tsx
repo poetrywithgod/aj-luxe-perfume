@@ -1,17 +1,16 @@
 import Link from "next/link";
+import { AboutPhotos } from "@/components/home/AboutPhotos";
+import { Reveal } from "@/components/motion/Reveal";
 
 export function About() {
   return (
-    <section className="bg-aubergine">
+    <section className="relative z-10 -mt-10 rounded-t-[2.5rem] bg-aubergine shadow-[0_-20px_50px_-20px_rgba(58,21,48,0.55)]">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-16 grid md:grid-cols-2 gap-12 items-center">
-        <div className="relative aspect-[4/5] max-w-sm mx-auto w-full order-2 md:order-1">
-          <div className="absolute inset-0 rounded-[2.5rem] bg-linear-to-br from-magenta/25 via-lavender/20 to-transparent" />
-          <div className="absolute inset-8 flex items-center justify-center">
-            <div className="w-20 h-32 rounded-t-full rounded-b-lg bg-linear-to-b from-cream/90 to-cream/50" />
-          </div>
+        <div className="order-2 md:order-1">
+          <AboutPhotos ring="border-aubergine" />
         </div>
 
-        <div className="text-cream order-1 md:order-2">
+        <Reveal direction="left" distance={80} className="text-cream order-1 md:order-2">
           <h2 className="font-display text-3xl sm:text-4xl font-semibold">
             About Us
           </h2>
@@ -27,7 +26,7 @@ export function About() {
           >
             Shop Now
           </Link>
-        </div>
+        </Reveal>
       </div>
     </section>
   );

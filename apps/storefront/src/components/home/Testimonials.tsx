@@ -1,3 +1,5 @@
+import { Reveal } from "@/components/motion/Reveal";
+
 // Placeholder testimonial copy — swap for real customer quotes once collected.
 const testimonials = [
   {
@@ -40,8 +42,8 @@ export function Testimonials() {
   const track = [...testimonials, ...testimonials];
 
   return (
-    <section className="bg-lavender-light/40 py-16 overflow-hidden">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 text-center mb-10">
+    <section className="relative z-10 -mt-10 rounded-t-[2.5rem] bg-[#f1eaf1] pt-20 pb-16 overflow-hidden shadow-[0_-20px_50px_-20px_rgba(58,21,48,0.35)]">
+      <Reveal className="mx-auto max-w-7xl px-4 sm:px-6 text-center mb-10">
         <h2 className="font-display text-3xl sm:text-4xl font-semibold text-aubergine">
           What our customers say
         </h2>
@@ -49,8 +51,9 @@ export function Testimonials() {
           Our customers consistently share that every purchase from AJ Luxe
           Perfume delivers confidence, luxury, elegance, and sophistication.
         </p>
-      </div>
+      </Reveal>
 
+      <Reveal distance={80} delay={0.15}>
       <div className="marquee-track flex w-max gap-6 px-4 sm:px-6">
         {track.map((t, i) => (
           <div
@@ -71,6 +74,7 @@ export function Testimonials() {
           </div>
         ))}
       </div>
+      </Reveal>
     </section>
   );
 }

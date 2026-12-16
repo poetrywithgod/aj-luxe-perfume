@@ -52,14 +52,14 @@ export default async function CollectionPage() {
                 <Link
                   key={category.id}
                   href={`/shop/${category.slug}`}
-                  className="group relative rounded-2xl overflow-hidden bg-lavender-light/50 aspect-[4/5] flex items-end"
+                  className="group photo-fx relative rounded-2xl overflow-hidden bg-lavender-light/50 aspect-[4/5] flex items-end"
                 >
                   {image ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={image}
                       alt={category.name}
-                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="absolute inset-0 w-full h-full object-cover"
                     />
                   ) : (
                     <div className="absolute inset-0 bg-linear-to-br from-magenta/20 via-lavender/30 to-transparent" />

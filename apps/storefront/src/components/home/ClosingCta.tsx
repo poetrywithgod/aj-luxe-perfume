@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { Reveal } from "@/components/motion/Reveal";
 
 export function ClosingCta() {
   return (
     <section className="bg-magenta-deep">
-  <div className="mx-auto max-w-7xl px-4 sm:px-6 py-10 flex flex-col sm:flex-row items-center justify-between gap-6">
+  <Reveal className="mx-auto max-w-7xl px-4 sm:px-6 py-10 flex flex-col sm:flex-row items-center justify-between gap-6">
     <div className="text-cream text-center sm:text-left">
       <p className="font-display text-[48px] leading-[1.15] font-bold tracking-[-0.02em]">
         AJ Luxe Perfume
@@ -20,7 +21,7 @@ export function ClosingCta() {
     >
       Order Now
     </Link>
-  </div>
+  </Reveal>
 </section>
   );
 }

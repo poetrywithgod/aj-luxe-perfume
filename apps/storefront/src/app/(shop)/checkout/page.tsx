@@ -218,7 +218,7 @@ export default function CheckoutPage() {
             <div className="space-y-4 mb-6">
               {items.map((item) => (
                 <div key={item.productId} className="flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-md border border-aubergine/10 bg-lavender-light/50 overflow-hidden shrink-0">
+                  <div className="photo-fx w-16 h-16 rounded-md border border-aubergine/10 bg-lavender-light/50 overflow-hidden shrink-0">
                     {item.image ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img

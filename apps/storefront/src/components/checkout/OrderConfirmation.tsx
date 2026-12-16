@@ -167,7 +167,7 @@ export function OrderConfirmation({
                 key={item.productId}
                 className="flex items-center gap-4 rounded-xl border border-aubergine/5 bg-cream/20 p-4"
               >
-                <div className="w-16 h-16 rounded-lg bg-lavender-light/50 overflow-hidden shrink-0">
+                <div className="photo-fx w-16 h-16 rounded-lg bg-lavender-light/50 overflow-hidden shrink-0">
                   {item.image ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -270,13 +270,13 @@ export function OrderConfirmation({
                 href={`/product/${p.slug}`}
                 className="group text-center"
               >
-                <div className="aspect-[3/4] rounded-xl bg-lavender-light/50 overflow-hidden mb-3">
+                <div className="photo-fx aspect-[3/4] rounded-xl bg-lavender-light/50 overflow-hidden mb-3">
                   {p.image ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={p.image}
                       alt={p.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover"
                     />
                   ) : null}
                 </div>

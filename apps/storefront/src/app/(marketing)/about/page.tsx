@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Sparkles, HandHeart, ShieldCheck, MapPinned } from "lucide-react";
 import { ClosingCta } from "@/components/home/ClosingCta";
+import { AboutPhotos } from "@/components/home/AboutPhotos";
 
 export const metadata: Metadata = {
   title: "About Us",
@@ -51,12 +52,7 @@ export default function AboutPage() {
       </section>
 
       <section className="mx-auto max-w-5xl px-4 sm:px-6 py-16 grid md:grid-cols-2 gap-12 items-center">
-        <div className="relative aspect-[4/5] max-w-sm mx-auto w-full">
-          <div className="absolute inset-0 rounded-[2.5rem] bg-linear-to-br from-magenta/20 via-lavender/25 to-transparent" />
-          <div className="absolute inset-8 flex items-center justify-center">
-            <div className="w-24 h-36 rounded-t-full rounded-b-lg bg-linear-to-b from-white/90 to-lavender-light shadow-xl" />
-          </div>
-        </div>
+        <AboutPhotos ring="border-cream" />
 
         <div>
           <h2 className="font-display text-3xl text-aubergine font-semibold mb-5">

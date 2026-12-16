@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Plus, Minus } from "lucide-react";
+import { Reveal } from "@/components/motion/Reveal";
 
 const faqs = [
   {
@@ -31,9 +32,12 @@ export function Faq() {
 
   return (
     <section className="mx-auto max-w-3xl px-4 sm:px-6 py-16">
+      <Reveal>
       <h2 className="font-display text-3xl sm:text-4xl font-semibold text-aubergine mb-8">
         Frequently asked questions
       </h2>
+      </Reveal>
+      <Reveal delay={0.1} distance={40}>
       <dl className="divide-y divide-charcoal/10">
         {faqs.map((faq, i) => {
           const isOpen = openIndex === i;
@@ -65,6 +69,7 @@ export function Faq() {
           );
         })}
       </dl>
+      </Reveal>
     </section>
   );
 }

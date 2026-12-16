@@ -169,7 +169,7 @@ export default async function ProductPage({ params }: PageProps) {
 
       <div className="grid md:grid-cols-2 gap-12">
         <div className="rounded-2xl border border-aubergine/10 bg-linear-to-br from-white to-lavender-light/40 p-8">
-          <div className="aspect-square rounded-xl overflow-hidden bg-charcoal/5">
+          <div className="photo-fx aspect-square rounded-xl overflow-hidden bg-charcoal/5">
             {product.images[0] ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img

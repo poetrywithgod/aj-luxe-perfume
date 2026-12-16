@@ -50,7 +50,7 @@ export function HeroSlideshow() {
 
   return (
     <div className="relative aspect-4/5 max-w-md mx-auto w-full">
-      <div className="absolute inset-0 rounded-[2rem] overflow-hidden bg-white/5 ring-1 ring-cream/15">
+      <div className="absolute inset-0 rounded-[2rem] overflow-hidden bg-white/5 ring-1 ring-cream/15 photo-fx">
         {/* All slides stay mounted and crossfade via opacity, so every
             photo is already loaded by the time it is shown. */}
         {slides.map((slide, i) => (
@@ -61,9 +61,7 @@ export function HeroSlideshow() {
             fill
             priority={i === 0}
             sizes="(min-width: 768px) 448px, 100vw"
-            className={`object-cover transition-opacity duration-[800ms] ease-in-out ${
-              i === index ? "opacity-100" : "opacity-0"
-            }`}
+            className={`object-cover ${i === index ? "opacity-100" : "opacity-0"}`}
             aria-hidden={i !== index}
           />
         ))}

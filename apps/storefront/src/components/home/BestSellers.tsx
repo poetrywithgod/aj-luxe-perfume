@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma, withDbRetry } from "db";
 import { ProductCard } from "@/components/ProductCard";
+import { Reveal, Stagger, StaggerItem } from "@/components/motion/Reveal";
 
 export async function BestSellers() {
   const products = await withDbRetry(() =>
@@ -17,7 +18,7 @@ export async function BestSellers() {
 
   return (
     <section className="mx-auto max-w-7xl px-4 sm:px-6 py-16">
-      <div className="flex items-end justify-between mb-8">
+      <Reveal className="flex items-end justify-between mb-8">
         <h2 className="font-display text-3xl sm:text-4xl font-semibold text-aubergine">
           Best Sellers
         </h2>
@@ -27,7 +28,7 @@ export async function BestSellers() {
         >
           See more
         </Link>
-      </div>
+      </Reveal>
 
       {products.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-charcoal/20 py-16 text-center">
@@ -37,7 +38,7 @@ export async function BestSellers() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6">
+        <Stagger className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-6" gap={0.1}>
           {products.map((p) => {
             const ratings: number[] = p.reviews.map((r) => r.rating);
             const avg = ratings.length
@@ -45,8 +46,8 @@ export async function BestSellers() {
                 ratings.length
               : 0;
             return (
+              <StaggerItem key={p.id} distance={70}>
               <ProductCard
-                key={p.id}
                 id={p.id}
                 slug={p.slug}
                 name={p.name}
@@ -57,9 +58,10 @@ export async function BestSellers() {
                 rating={avg}
                 reviewCount={ratings.length}
               />
+              </StaggerItem>
             );
           })}
-        </div>
+        </Stagger>
       )}
     </section>
   );

@@ -1,4 +1,5 @@
 import { MarketingHeader } from "@/components/MarketingHeader";
+import { MotionProvider } from "@/components/motion/MotionProvider";
 import { getCurrentIdentity } from "@/lib/auth";
 
 export default async function MarketingLayout({
@@ -9,7 +10,7 @@ export default async function MarketingLayout({
   return (
     <>
       <MarketingHeader identity={identity} />
-      {children}
+      <MotionProvider>{children}</MotionProvider>
     </>
   );
 }

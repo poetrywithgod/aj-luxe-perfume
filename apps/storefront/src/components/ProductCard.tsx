@@ -40,7 +40,7 @@ export function ProductCard({
       className="group bg-white rounded-2xl border border-charcoal/8 overflow-hidden"
     >
       <Link href={`/product/${slug}`} className="block">
-        <div className="aspect-square bg-lavender-light/50 relative overflow-hidden">
+        <div className="photo-fx aspect-square bg-lavender-light/50 relative overflow-hidden">
           {image ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img

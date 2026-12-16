@@ -1,7 +1,13 @@
 "use client";
 
+import { useRef } from "react";
 import Link from "next/link";
-import { motion, type Variants } from "framer-motion";
+import {
+  motion,
+  useScroll,
+  useTransform,
+  type Variants,
+} from "framer-motion";
 import { HeroSlideshow } from "./HeroSlideshow";
 
 const container: Variants = {
@@ -21,9 +27,25 @@ const item: Variants = {
 };
 
 export function Hero() {
+  const ref = useRef<HTMLElement>(null);
+  // As the hero scrolls away the copy drifts slower than the page and fades,
+  // while the photo frame shrinks back — the next section then slides over it.
+  const { scrollYProgress } = useScroll({
+    target: ref,
+    offset: ["start start", "end start"],
+  });
+  const textY = useTransform(scrollYProgress, [0, 1], [0, 90]);
+  const textOpacity = useTransform(scrollYProgress, [0, 0.8], [1, 0]);
+  const photoScale = useTransform(scrollYProgress, [0, 1], [1, 0.82]);
+  const photoY = useTransform(scrollYProgress, [0, 1], [0, 60]);
+  const photoOpacity = useTransform(scrollYProgress, [0, 0.9], [1, 0.2]);
+
   return (
-    <section className="relative overflow-hidden bg-linear-to-b from-[#7a3568] via-aubergine-light to-aubergine">
+    <section
+      ref={ref}
+      className="relative overflow-hidden bg-linear-to-b from-[#7a3568] via-aubergine-light to-aubergine">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-16 sm:py-24 grid md:grid-cols-2 gap-12 items-center">
+        <motion.div style={{ y: textY, opacity: textOpacity }}>
         <motion.div
           variants={container}
           initial="hidden"
@@ -57,13 +79,18 @@ export function Hero() {
             </Link>
           </motion.div>
         </motion.div>
+        </motion.div>
 
+        <motion.div
+          style={{ scale: photoScale, y: photoY, opacity: photoOpacity }}
+        >
         <motion.div
           initial={{ opacity: 0, scale: 0.94 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.7, ease: "easeOut", delay: 0.2 }}
         >
           <HeroSlideshow />
+        </motion.div>
         </motion.div>
       </div>
     </section>

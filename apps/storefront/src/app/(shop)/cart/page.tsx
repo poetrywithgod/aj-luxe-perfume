@@ -47,7 +47,7 @@ export default function CartPage() {
                 key={item.productId}
                 className="bg-white rounded-2xl border border-aubergine/10 shadow-sm p-6 flex flex-wrap items-center gap-6"
               >
-                <div className="w-24 h-24 rounded-xl bg-lavender-light/50 overflow-hidden shrink-0">
+                <div className="photo-fx w-24 h-24 rounded-xl bg-lavender-light/50 overflow-hidden shrink-0">
                   {item.image ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
