@@ -1,3 +1,4 @@
+import Image from "next/image";
 import { ShieldCheck, LayoutGrid, Truck, Sparkles } from "lucide-react";
 
 const features = [
@@ -27,16 +28,14 @@ export function Features() {
   return (
     <section className="bg-lavender-light/60">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-14 grid md:grid-cols-2 gap-10 md:gap-14 items-center">
-        {/*
-          No real product photography yet — placeholder box + bottle art,
-          matching the tones used elsewhere. Swap for a real product photo
-          once uploaded via the admin panel.
-        */}
-        <div className="relative aspect-[4/3] max-w-md mx-auto w-full">
-          <div className="absolute left-0 bottom-0 w-32 sm:w-36 h-40 sm:h-44 rounded-lg shadow-xl bg-linear-to-br from-[#e8a98c] to-[#c47a5c]" />
-          <div className="absolute left-24 sm:left-28 bottom-0 w-16 sm:w-20 h-48 sm:h-56 rounded-t-[2rem] rounded-b-lg shadow-xl bg-linear-to-b from-white/90 to-lavender-light">
-            <div className="w-6 h-5 mx-auto -translate-y-1.5 rounded-sm bg-charcoal/70" />
-          </div>
+        <div className="relative aspect-4/5 max-w-sm mx-auto w-full overflow-hidden rounded-[2rem] shadow-xl ring-1 ring-aubergine/10">
+          <Image
+            src="/storm-elixir-collection.webp"
+            alt="Storm Elixir perfumed deodorant body sprays, 200ml, in nine scents including Black Pearl, Amber Oud, Inferno and Zeus"
+            fill
+            sizes="(min-width: 768px) 384px, 100vw"
+            className="object-cover"
+          />
         </div>
 
         <div className="grid sm:grid-cols-2 gap-8">
