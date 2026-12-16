@@ -92,7 +92,7 @@ body {
   animation: ticker-x 26s linear infinite;
 }
 
-/* Photo treatment: black & white at rest, colour + slow zoom on hover.
+/* Photo treatment: full colour at rest, black & white + slow zoom on hover.
    Put .photo-fx on the element that wraps an <img>. When that wrapper sits
    inside a card/link with the Tailwind `group` class, hovering anywhere on
    the card triggers it too. */
@@ -100,7 +100,7 @@ body {
   overflow: hidden;
 }
 .photo-fx img {
-  filter: grayscale(1);
+  filter: grayscale(0);
   transform: scale(1);
   transition:
     filter 0.6s ease,
@@ -110,6 +110,6 @@ body {
 }
 .photo-fx:hover img,
 .group:hover .photo-fx img {
-  filter: grayscale(0);
+  filter: grayscale(1);
   transform: scale(1.1);
 }
